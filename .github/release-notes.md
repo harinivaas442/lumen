@@ -1,9 +1,11 @@
-## Lumen 1.15
+## Lumen 1.16
 
-This is an experimental community build of Lumen for Windows. It tries a second
+This is an experimental community build of Lumen for Windows. The credential
+tile is now hidden during cold-boot sign-in because its face agent only runs
+after a user has signed in. Use the normal Windows PIN/password at startup,
+then use Lumen on a subsequent lock/unlock. The release also tries a second
 Windows camera backend when the first returns blank frames, stops repeated
-scans when the webcam stays dark, and gives a clearer password fallback. It
-also bounds lock-screen waits.
+scans when the webcam stays dark, and gives a clearer password fallback.
 
 ### Included
 

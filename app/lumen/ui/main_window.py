@@ -98,12 +98,13 @@ class WelcomePage(Page):
         self.col.addWidget(g, 0, Qt.AlignHCenter)
         self.col.addSpacing(8)
         self.col.addWidget(label("Welcome to Lumen", "title"))
-        self.col.addWidget(label("Unlock your PC with just a glance.", "subtitle"))
+        self.col.addWidget(label(
+            "Unlock your PC after you sign in, with just a glance.", "subtitle"))
         self.col.addSpacing(14)
 
         for head, body in [
-            ("Right on the lock screen",
-             "Look at your screen and Windows unlocks - no typing."),
+            ("For your lock screen",
+             "After signing in, lock Windows with Win + L and use Lumen there."),
             ("Private by design",
              "Your face stays on this PC. Lumen saves a face template, not photos."),
             ("Gets better with you",
@@ -129,7 +130,9 @@ class PasswordPage(Page):
         self.col.addStretch(1)
         self.col.addWidget(label("Enter your Windows password", "title"))
         self.col.addWidget(label(
-            "Lumen needs it to sign you in when it recognizes your face.", "subtitle"))
+            "Lumen uses this password after a face match when you unlock Windows "
+            "after signing in. It can't unlock a fresh start before this account "
+            "has signed in.", "subtitle"))
         self.col.addSpacing(10)
         d, u = winapi.current_user()
         self.domain, self.user = d, u
@@ -469,8 +472,9 @@ class DonePage(Page):
         self.col.addWidget(ring, 0, Qt.AlignHCenter)
         self.col.addWidget(label("You're all set", "title"))
         self.col.addWidget(label(
-            "Press Win + L, then look at your screen. If it doesn't recognize you "
-            "right away, tap \"Try again\" under your picture.", "subtitle"))
+            "After you've signed in to Windows, press Win + L and look at your "
+            "screen. If it doesn't recognize you right away, tap \"Try again\" "
+            "under your picture.", "subtitle"))
         self.col.addWidget(label(
             "Lumen runs quietly in the system tray. The camera only turns on when "
             "the lock screen asks for it.", "caption"))

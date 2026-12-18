@@ -550,7 +550,6 @@ public:
 
     IFACEMETHODIMP SetUsageScenario(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus, DWORD) {
         switch (cpus) {
-        case CPUS_LOGON:
         case CPUS_UNLOCK_WORKSTATION:
             if (_cred) {
                 _cred->SetProviderEvents(nullptr, 0);
@@ -561,7 +560,9 @@ public:
             _enabled = true;
             return S_OK;
         default:
-            // UAC prompts, change password, etc: stay out of the way.
+            // The camera agent starts only after interactive sign-in, so this
+            // provider cannot authenticate at cold boot. Do not expose a tile
+            // that can only fail with "Lumen isn't running".
             if (_cred) {
                 _cred->SetProviderEvents(nullptr, 0);
                 _cred->Release();
