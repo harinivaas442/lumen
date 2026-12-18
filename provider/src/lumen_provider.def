@@ -1,0 +1,4 @@
+LIBRARY LumenProvider
+EXPORTS
+    DllCanUnloadNow     PRIVATE
+    DllGetClassObject   PRIVATE

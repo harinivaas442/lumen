@@ -1,0 +1,203 @@
+"""Logic tests that run anywhere (fake camera + fake face models)."""
+import os
+import sys
+import tempfile
+import time
+
+import numpy as np
+
+os.environ["APPDATA"] = tempfile.mkdtemp()
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from lumen import agent, store  # noqa: E402
+from lumen.config import Settings  # noqa: E402
+from lumen.faceengine import (Enroller, Face, gallery_score,  # noqa: E402
+                              scan_for_owner)
+
+RNG = np.random.default_rng(1)
+ME = RNG.normal(size=128).astype(np.float32)
+ME /= np.linalg.norm(ME)
+OTHER = RNG.normal(size=128).astype(np.float32)
+OTHER /= np.linalg.norm(OTHER)
+
+
+def person(identity, noise=0.25):
+    v = identity + RNG.normal(size=128).astype(np.float32) * noise / np.sqrt(128)
+    return v / np.linalg.norm(v)
+
+
+def face_row(yaw=0.0, pitch=0.6, w=200, score=0.98):
+    x, y, h = 150, 100, w
+    re = np.array([x + .3 * w, y + .35 * h])
+    le = np.array([x + .7 * w, y + .35 * h])
+    eye_d = np.linalg.norm(le - re)
+    eye_mid = (re + le) / 2
+    mouth_y = y + .75 * h
+    nose = np.array([eye_mid[0] + yaw * eye_d,
+                     eye_mid[1] + pitch * (mouth_y - eye_mid[1])])
+    rm = np.array([x + .38 * w, mouth_y])
+    lm = np.array([x + .62 * w, mouth_y])
+    row = np.concatenate([[x, y, w, h], re, le, nose, rm, lm, [score]]).astype(np.float32)
+    return Face(row)
+
+
+class FakeEngine:
+    def __init__(self):
+        self.next_face = face_row()
+        self.identity = ME
+        self.present = True
+
+    def detect(self, frame):
+        return [self.next_face] if self.present else []
+
+    def embed(self, frame, face):
+        return person(self.identity)
+
+
+def textured_frame():
+    return RNG.integers(60, 200, size=(480, 640, 3), dtype=np.uint8)
+
+
+class FakeCamera:
+    def __init__(self, idx=0):
+        self.opened = False
+
+    def open(self):
+        self.opened = True
+        return True
+
+    def read(self):
+        return textured_frame()
+
+    def close(self):
+        self.opened = False
+
+
+def test_enrollment_reaches_75_and_covers_poses():
+    eng = FakeEngine()
+    en = Enroller(eng, min_gap_s=0.0, stall_s=0.0001)
+    poses = [(0, .6), (.25, .6), (-.25, .6), (0, .45), (0, .75)]
+    n = 0
+    seen = set()
+    for i in range(2000):
+        # user slowly moves through poses; first 15 centred
+        yaw, pitch = poses[min(4, i // 40 % 5)]
+        eng.next_face = face_row(yaw, pitch)
+        st = en.feed(textured_frame())
+        seen.add(st.hint)
+        if st.done:
+            n = st.count
+            break
+    assert n == 75, n
+    assert en.gallery().shape == (75, 128)
+    assert len(seen) >= 3, seen
+
+
+def test_enrollment_rejects_small_and_blurry():
+    eng = FakeEngine()
+    en = Enroller(eng, min_gap_s=0.0)
+    eng.next_face = face_row(w=60)
+    st = en.feed(textured_frame())
+    assert not st.accepted and "closer" in st.problem
+    eng.next_face = face_row()
+    flat = np.full((480, 640, 3), 120, np.uint8)
+    st = en.feed(flat)
+    assert not st.accepted and "blurry" in st.problem
+
+
+def test_scan_accepts_owner_rejects_stranger():
+    gal = np.stack([person(ME) for _ in range(75)])
+    eng = FakeEngine()
+    cam = FakeCamera()
+    ok = scan_for_owner(eng, cam, gal, 0.38, 1.0)
+    assert ok.ok and ok.score > 0.5, ok
+    eng.identity = OTHER
+    bad = scan_for_owner(eng, cam, gal, 0.38, 0.5)
+    assert not bad.ok and "look like you" in bad.reason, bad
+    eng.present = False
+    none = scan_for_owner(eng, cam, gal, 0.38, 0.3)
+    assert not none.ok and "face" in none.reason
+
+
+def test_strictness_changes_outcome():
+    gal = np.stack([person(ME) for _ in range(20)])
+    s = gallery_score(person(ME, noise=1.0), gal)
+    assert 0.2 < s < 0.95
+
+
+def test_service_end_to_end_with_storage():
+    s = Settings(enrolled=True, auto_retries=1, scan_seconds=0.5)
+    s.save()
+    store.save_credentials("PC", "harinivas", "p@ss\nword")  # newline-safe? see below
+    store.save_gallery(np.stack([person(ME) for _ in range(75)]))
+    eng = FakeEngine()
+    svc = agent.AuthService(engine=eng, camera_factory=FakeCamera)
+    reply = svc.handle_scan()
+    assert reply.startswith("OK\nPC\nharinivas\n"), reply
+
+    eng.identity = OTHER
+    reply = svc.handle_scan()
+    assert reply.startswith("FAIL\n") and "Try again" in reply
+
+    svc.paused = True
+    assert "paused" in svc.handle_scan()
+
+
+def test_auto_learn_adds_sample_but_caps():
+    s = Settings(enrolled=True, auto_retries=0, scan_seconds=0.5, auto_learn=True)
+    s.save()
+    store.save_credentials("PC", "u", "pw")
+    store.save_gallery(np.stack([person(ME, 0.1) for _ in range(75)]))
+    eng = FakeEngine()
+    svc = agent.AuthService(engine=eng, camera_factory=FakeCamera)
+    for _ in range(agent.MAX_AUTO_SAMPLES + 5):
+        assert svc.handle_scan().startswith("OK")
+    emb, auto = store.load_gallery()
+    assert auto.sum() <= agent.MAX_AUTO_SAMPLES
+    assert len(emb) <= 75 + agent.MAX_AUTO_SAMPLES
+
+
+def test_not_enrolled():
+    s = Settings(enrolled=False)
+    s.save()
+    svc = agent.AuthService(engine=FakeEngine(), camera_factory=FakeCamera)
+    assert "isn't set up" in svc.handle_scan()
+
+
+def test_settings_validate_theme_and_safety_values():
+    Settings(theme="neon", auto_retries=99, consecutive_scan_errors=9,
+             auto_disabled="yes").save()
+    loaded = Settings.load()
+    assert loaded.theme == "light"
+    assert loaded.auto_retries == 5
+    assert loaded.consecutive_scan_errors == 2
+    assert loaded.auto_disabled is False
+    Settings(theme="slate").save()
+    assert Settings.load().theme == "slate"
+
+
+def test_two_consecutive_scan_exceptions_pause_face_unlock():
+    Settings(consecutive_scan_errors=0, auto_disabled=False).save()
+
+    class BrokenService(agent.AuthService):
+        def _scan_locked(self):
+            raise RuntimeError("simulated scan failure")
+
+    service = BrokenService(engine=FakeEngine(), camera_factory=FakeCamera)
+    assert service.handle_scan().startswith("FAIL\n")
+    assert Settings.load().consecutive_scan_errors == 1
+    assert not Settings.load().auto_disabled
+
+    assert service.handle_scan().startswith("FAIL\n")
+    assert Settings.load().consecutive_scan_errors == 2
+    assert Settings.load().auto_disabled
+    assert "disabled" in service.handle_scan()
+
+    Settings(consecutive_scan_errors=0, auto_disabled=False).save()
+    assert service.handle_scan().startswith("FAIL\nSomething went wrong.")
+    assert Settings.load().consecutive_scan_errors == 1
+
+
+if __name__ == "__main__":
+    import pytest
+    raise SystemExit(pytest.main([__file__, "-q"]))
