@@ -1,6 +1,8 @@
-## Lumen 1.13
+## Lumen 1.14
 
-This is an experimental community build of Lumen for Windows.
+This is an experimental community build of Lumen for Windows. It also bounds
+lock-screen scan waits and shows a password fallback message if the face scan
+service does not respond in time.
 
 ### Included
 

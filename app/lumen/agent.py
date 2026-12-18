@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 import traceback
+from queue import Empty, Queue
 from typing import Optional
 
 import numpy as np
@@ -24,6 +25,8 @@ from .faceengine import Camera, FaceEngine, scan_for_owner
 
 MAX_AUTO_SAMPLES = 100
 MAX_CONSECUTIVE_SCAN_ERRORS = 2
+MIN_PIPE_SCAN_TIMEOUT_SECONDS = 25.0
+CAMERA_STARTUP_GRACE_SECONDS = 10.0
 LOG = data_dir() / "agent.log"
 
 
@@ -52,7 +55,7 @@ class AuthService:
             self._engine = FaceEngine()
         return self._engine
 
-    def handle_scan(self) -> str:
+    def handle_scan(self, abandoned: threading.Event | None = None) -> str:
         if self.paused:
             return "FAIL\nFace unlock is paused. Use your password."
         if self._safety_disabled:
@@ -66,13 +69,17 @@ class AuthService:
             reply = self._scan_locked()
         except Exception:
             log("scan crashed:\n" + traceback.format_exc())
-            try:
-                self._record_scan_error()
-            except Exception:
-                log("could not update scan error safety state:\n" + traceback.format_exc())
-            return "FAIL\nSomething went wrong. Use your password."
+            if abandoned is None or not abandoned.is_set():
+                try:
+                    self._record_scan_error()
+                except Exception:
+                    log("could not update scan error safety state:\n" +
+                        traceback.format_exc())
+            return ("FAIL\nFace scan hit a problem. Use your password, then open "
+                    "Lumen and choose Test Face Unlock.")
         else:
-            self._clear_scan_error_streak()
+            if abandoned is None or not abandoned.is_set():
+                self._clear_scan_error_streak()
             return reply
         finally:
             self._busy.release()
@@ -88,6 +95,10 @@ class AuthService:
             settings.save()
         except OSError:
             log("could not persist scan error safety state:\n" + traceback.format_exc())
+
+    def record_scan_timeout(self) -> None:
+        log("face scan timed out while communicating with the credential provider")
+        self._record_scan_error()
 
     @staticmethod
     def _clear_scan_error_streak() -> None:
@@ -160,6 +171,38 @@ class PipeServer(threading.Thread):
         super().__init__(daemon=True, name="lumen-pipe")
         self.service = service
 
+    def _scan_timeout(self) -> float:
+        settings = Settings.load()
+        configured = max(1.0, float(settings.scan_seconds)) * (
+            1 + max(0, min(5, int(settings.auto_retries)))
+        )
+        return max(MIN_PIPE_SCAN_TIMEOUT_SECONDS,
+                   configured + CAMERA_STARTUP_GRACE_SECONDS)
+
+    def _handle_scan_with_timeout(self) -> str:
+        result: Queue[str] = Queue(maxsize=1)
+        abandoned = threading.Event()
+
+        def scan() -> None:
+            try:
+                result.put(self.service.handle_scan(abandoned=abandoned))
+            except Exception:
+                log("scan worker failed:\n" + traceback.format_exc())
+                result.put("FAIL\nFace scan failed. Use your password.")
+
+        worker = threading.Thread(target=scan, daemon=True, name="lumen-scan")
+        worker.start()
+        try:
+            return result.get(timeout=self._scan_timeout())
+        except Empty:
+            abandoned.set()
+            try:
+                self.service.record_scan_timeout()
+            except Exception:
+                log("could not record scan timeout:\n" + traceback.format_exc())
+            return ("FAIL\nFace scan timed out. Use your password and open Lumen "
+                    "before trying again.")
+
     def run(self) -> None:
         if not winapi.IS_WIN:
             return
@@ -186,7 +229,7 @@ class PipeServer(threading.Thread):
                 _, data = win32file.ReadFile(h, 4096)
                 req = bytes(data).decode("utf-16-le", "ignore").strip()
                 if req == "SCAN":
-                    reply = self.service.handle_scan()
+                    reply = self._handle_scan_with_timeout()
                 else:
                     reply = "FAIL\nBad request"
                 win32file.WriteFile(h, reply.encode("utf-16-le"))

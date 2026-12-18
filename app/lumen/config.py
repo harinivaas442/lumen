@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 from dataclasses import asdict, dataclass, fields
@@ -69,6 +70,10 @@ class Settings:
         if type(s.auto_retries) is not int:
             s.auto_retries = 2
         s.auto_retries = max(0, min(5, s.auto_retries))
+        if (type(s.scan_seconds) not in (int, float)
+                or not math.isfinite(s.scan_seconds)):
+            s.scan_seconds = 10.0
+        s.scan_seconds = max(1.0, min(30.0, float(s.scan_seconds)))
         if type(s.consecutive_scan_errors) is not int:
             s.consecutive_scan_errors = 0
         s.consecutive_scan_errors = max(0, min(2, s.consecutive_scan_errors))

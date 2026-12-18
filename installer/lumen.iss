@@ -1,12 +1,12 @@
 ; Lumen Face Unlock - Inno Setup script
-; Build:  ISCC.exe /DMyAppVersion=1.13 installer\lumen.iss
+; Build:  ISCC.exe /DMyAppVersion=1.14 installer\lumen.iss
 ; Expects (relative to this file):
 ;   ..\app\dist\Lumen\*                              (PyInstaller output)
 ;   ..\provider\build\Release\LumenProvider.dll       (credential provider)
 ;   assets\lumen.ico, assets\wizard.bmp, assets\wizard_small.bmp   (make_assets.py)
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.13"
+  #define MyAppVersion "1.14"
 #endif
 #define MyAppName "Lumen"
 #define ProviderGuid "{{4EAE7EC7-08EE-4F6E-A902-73D78898180D}"

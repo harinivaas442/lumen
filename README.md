@@ -39,7 +39,7 @@ When a Windows build has completed successfully:
 1. Open the repository's [Actions page](https://github.com/harinivaas442/lumen/actions).
 2. Select the latest successful **Build installer** run.
 3. Under **Artifacts**, download **Lumen-Setup** and extract the downloaded ZIP.
-4. Run the included `Lumen-Setup-1.13.exe`.
+4. Run the included `Lumen-Setup-1.14.exe`.
 
 The installer is unsigned, so Windows may show a publisher warning. Only install
 a build you have reviewed and tested in a Windows VM. A release is not available
@@ -56,6 +56,9 @@ until a maintainer has deliberately published one.
   context. Never share your password, face samples, or credential files.
 - Windows only permits a Credential Provider to show a limited sign-in tile;
   Lumen cannot replace the lock screen with a custom full-screen design.
+- Lumen uses its own credential tile. It cannot be embedded into Microsoft's
+  built-in PIN/password fields or turned into a Dynamic Island on the sign-in
+  screen.
 - Automatic disablement applies to repeated handled scan exceptions only. Keep
   the standard Windows sign-in methods available as a fallback.
 - Face embeddings are biometric data even though the original camera frames are

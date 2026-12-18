@@ -194,8 +194,30 @@ def test_two_consecutive_scan_exceptions_pause_face_unlock():
     assert "disabled" in service.handle_scan()
 
     Settings(consecutive_scan_errors=0, auto_disabled=False).save()
-    assert service.handle_scan().startswith("FAIL\nSomething went wrong.")
+    assert service.handle_scan().startswith("FAIL\nFace scan hit a problem.")
     assert Settings.load().consecutive_scan_errors == 1
+
+
+def test_pipe_scan_timeout_returns_password_fallback_and_counts_errors():
+    Settings(consecutive_scan_errors=0, auto_disabled=False).save()
+
+    class SlowService(agent.AuthService):
+        def _scan_locked(self):
+            time.sleep(0.08)
+            return "OK\nPC\nuser\npassword"
+
+    service = SlowService(engine=FakeEngine(), camera_factory=FakeCamera)
+    pipe = agent.PipeServer(service)
+    pipe._scan_timeout = lambda: 0.01
+
+    assert "timed out" in pipe._handle_scan_with_timeout()
+    time.sleep(0.1)
+    assert Settings.load().consecutive_scan_errors == 1
+    assert not Settings.load().auto_disabled
+
+    assert "timed out" in pipe._handle_scan_with_timeout()
+    assert Settings.load().consecutive_scan_errors == 2
+    assert Settings.load().auto_disabled
 
 
 if __name__ == "__main__":
