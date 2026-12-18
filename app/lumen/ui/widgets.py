@@ -4,12 +4,13 @@ from __future__ import annotations
 import math
 from typing import Optional
 
-from PySide6.QtCore import (QEasingCurve, QPointF, QPropertyAnimation, QRectF, Qt,
-                            Signal, Property)
+from PySide6.QtCore import (QEasingCurve, QPoint, QPointF, QParallelAnimationGroup,
+                            QPropertyAnimation, QRectF, Qt, Signal, Property)
 from PySide6.QtGui import (QColor, QImage, QPainter, QPainterPath, QPen,
                            QPixmap)
 from PySide6.QtWidgets import (QButtonGroup, QFrame, QGraphicsOpacityEffect,
-                               QHBoxLayout, QPushButton, QStackedWidget, QWidget)
+                               QHBoxLayout, QLabel, QPushButton, QStackedWidget,
+                               QWidget)
 
 from . import theme
 
@@ -65,11 +66,17 @@ class FaceRing(QWidget):
         self._face_box: Optional[tuple[int, int, int, int]] = None
         self._frame_size = (640, 480)
         self._pulse = 0.0
+        self._success_progress = 0.0
         self._anim = QPropertyAnimation(self, b"pulse", self)
         self._anim.setDuration(1600)
         self._anim.setStartValue(0.0)
         self._anim.setEndValue(1.0)
         self._anim.setLoopCount(-1)
+        self._success_anim = QPropertyAnimation(self, b"successProgress", self)
+        self._success_anim.setDuration(680)
+        self._success_anim.setStartValue(0.0)
+        self._success_anim.setEndValue(1.0)
+        self._success_anim.setEasingCurve(QEasingCurve.OutCubic)
 
     # animated property: gentle "breathing" of the camera circle
     def _get_pulse(self): return self._pulse
@@ -86,11 +93,24 @@ class FaceRing(QWidget):
         self._pulse = 0.0
         self.update()
 
+    def _get_success_progress(self): return self._success_progress
+    def _set_success_progress(self, value):
+        self._success_progress = max(0.0, min(1.0, value))
+        self.update()
+    successProgress = Property(float, _get_success_progress, _set_success_progress)
+
     def set_value(self, n: int):
         self.value = max(0, min(self.ticks, n))
         self.update()
 
     def set_done(self, d: bool):
+        if d and not self.done:
+            self._success_anim.stop()
+            self._success_anim.setStartValue(self._success_progress)
+            self._success_anim.start()
+        elif not d:
+            self._success_anim.stop()
+            self._success_progress = 0.0
         self.done = d
         self.update()
 
@@ -138,33 +158,76 @@ class FaceRing(QWidget):
                 )
                 self._draw_face_brackets(p, face_rect)
         else:
-            p.fillPath(path, QColor(theme.CONTROL))
-            paint_glyph(p, QRectF(c.x() - inner * 0.55, c.y() - inner * 0.55,
-                                  inner * 1.1, inner * 1.1), dark=False)
+            p.fillPath(path, QColor("#101114"))
+            self._draw_idle_face(p, c, inner)
         p.restore()
 
-        # ticks
-        for i in range(self.ticks):
-            ang = -math.pi / 2 + 2 * math.pi * i / self.ticks
-            on = self.done or i < self.value
-            col = QColor(theme.GREEN) if on else QColor(theme.TICK)
-            pen = QPen(col, 4.2, Qt.SolidLine, Qt.RoundCap)
-            p.setPen(pen)
-            r1, r2 = R - 15, R
-            p.drawLine(QPointF(c.x() + r1 * math.cos(ang), c.y() + r1 * math.sin(ang)),
-                       QPointF(c.x() + r2 * math.cos(ang), c.y() + r2 * math.sin(ang)))
+        # A continuous progress arc keeps the face framed like a camera scan.
+        ring_rect = QRectF(c.x() - R + 2, c.y() - R + 2, 2 * (R - 2), 2 * (R - 2))
+        p.setPen(QPen(QColor("#303038"), 3.2, Qt.SolidLine, Qt.RoundCap))
+        p.setBrush(Qt.NoBrush)
+        p.drawEllipse(ring_rect)
+        progress = 1.0 if self.done else self.value / max(1, self.ticks)
+        if progress:
+            color = QColor(theme.GREEN if self.done else theme.BLUE)
+            p.setPen(QPen(color, 3.2, Qt.SolidLine, Qt.RoundCap))
+            p.drawArc(ring_rect, 90 * 16, -round(progress * 360 * 16))
 
         if self.done:
-            p.setBrush(QColor(0, 0, 0, 90))
+            progress = self._success_progress
+            p.save()
+            p.setOpacity(progress)
             p.setPen(Qt.NoPen)
-            p.drawEllipse(c, inner, inner)
-            pen = QPen(QColor("white"), 9, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
-            p.setPen(pen)
+            p.setBrush(QColor(theme.GREEN))
+            p.drawEllipse(c, inner * 0.46 * progress, inner * 0.46 * progress)
+            p.setPen(QPen(QColor("white"), max(2.0, inner * 0.095),
+                          Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             p.setBrush(Qt.NoBrush)
-            s = inner * 0.45
-            p.drawPolyline([QPointF(c.x() - s * 0.7, c.y() + s * 0.05),
-                            QPointF(c.x() - s * 0.15, c.y() + s * 0.6),
-                            QPointF(c.x() + s * 0.8, c.y() - s * 0.55)])
+            check = QPainterPath(
+                QPointF(c.x() - inner * 0.20, c.y() + inner * 0.01))
+            check.lineTo(QPointF(c.x() - inner * 0.04, c.y() + inner * 0.17))
+            check.lineTo(QPointF(c.x() + inner * 0.23, c.y() - inner * 0.17))
+            p.drawPath(check)
+            p.restore()
+
+    @staticmethod
+    def _draw_idle_face(p: QPainter, center: QPointF, radius: float):
+        size = radius * 1.52
+        panel = QRectF(center.x() - size / 2, center.y() - size / 2, size, size)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#18181B"))
+        p.drawRoundedRect(panel, size * 0.19, size * 0.19)
+
+        left, top, right, bottom = panel.left(), panel.top(), panel.right(), panel.bottom()
+        inset, arm = size * 0.19, size * 0.17
+        face_pen = QPen(QColor("#F5F5F7"), size * 0.055,
+                        Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+        p.setPen(face_pen)
+        p.setBrush(Qt.NoBrush)
+        corners = [
+            (left + inset, top + inset, 1, 1),
+            (right - inset, top + inset, -1, 1),
+            (left + inset, bottom - inset, 1, -1),
+            (right - inset, bottom - inset, -1, -1),
+        ]
+        for x, y, dx, dy in corners:
+            p.drawLine(QPointF(x, y), QPointF(x + arm * dx, y))
+            p.drawLine(QPointF(x, y), QPointF(x, y + arm * dy))
+
+        cx, cy = center.x(), center.y()
+        p.drawLine(QPointF(cx - size * 0.12, cy - size * 0.07),
+                   QPointF(cx - size * 0.12, cy + size * 0.01))
+        p.drawLine(QPointF(cx + size * 0.12, cy - size * 0.07),
+                   QPointF(cx + size * 0.12, cy + size * 0.01))
+        nose = QPainterPath(QPointF(cx, cy - size * 0.06))
+        nose.lineTo(QPointF(cx, cy + size * 0.11))
+        nose.quadTo(QPointF(cx, cy + size * 0.17),
+                    QPointF(cx - size * 0.055, cy + size * 0.17))
+        p.drawPath(nose)
+        smile = QPainterPath(QPointF(cx - size * 0.14, cy + size * 0.22))
+        smile.quadTo(QPointF(cx, cy + size * 0.35),
+                     QPointF(cx + size * 0.14, cy + size * 0.22))
+        p.drawPath(smile)
 
     @staticmethod
     def _draw_face_brackets(p: QPainter, rect: QRectF):
@@ -231,7 +294,7 @@ class PoseGuide(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         w = self.width()
         spacing = w / len(self.STEPS)
-        cy = 19
+        cy = 27
         line_pen = QPen(QColor(theme.LINE), 2)
         p.setPen(line_pen)
         p.drawLine(QPointF(spacing / 2, cy),
@@ -255,8 +318,96 @@ class PoseGuide(QWidget):
             p.setPen(QColor(theme.BLUE if active else theme.SUBTLE))
             font.setPixelSize(9)
             p.setFont(font)
-            p.drawText(QRectF(x - spacing / 2, 39, spacing, 17),
+            p.drawText(QRectF(x - spacing / 2, 47, spacing, 13),
                        Qt.AlignCenter, name)
+
+
+class StatusIsland(QFrame):
+    """Animated in-app status capsule; deliberately not a lock-screen overlay."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("island")
+        self.setFixedHeight(42)
+        self._width = 210
+        self._active = False
+        self._status_text = "READY"
+        self.setFixedWidth(self._width)
+        self.setAccessibleName("Lumen live status")
+
+        row = QHBoxLayout(self)
+        row.setContentsMargins(14, 0, 14, 0)
+        row.setSpacing(8)
+        self.dot = QLabel("●")
+        self.dot.setObjectName("islandDot")
+        self.dot.setFixedWidth(11)
+        self.wordmark = QLabel("LUMEN")
+        self.wordmark.setObjectName("islandWordmark")
+        self.separator = QFrame()
+        self.separator.setObjectName("islandSeparator")
+        self.separator.setFrameShape(QFrame.VLine)
+        self.separator.setFixedHeight(15)
+        self.status = QLabel(self._status_text)
+        self.status.setObjectName("islandStatus")
+        self.status.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
+        row.addWidget(self.dot)
+        row.addWidget(self.wordmark)
+        row.addWidget(self.separator)
+        row.addWidget(self.status, 1)
+
+        self._width_animation = QPropertyAnimation(self, b"pillWidth", self)
+        self._width_animation.setDuration(360)
+        self._width_animation.setEasingCurve(QEasingCurve.OutCubic)
+        self._opacity = QGraphicsOpacityEffect(self.dot)
+        self.dot.setGraphicsEffect(self._opacity)
+        self._pulse = QPropertyAnimation(self._opacity, b"opacity", self)
+        self._pulse.setDuration(900)
+        self._pulse.setStartValue(0.45)
+        self._pulse.setEndValue(1.0)
+        self._pulse.setEasingCurve(QEasingCurve.InOutSine)
+        self._pulse.setLoopCount(-1)
+        self.set_active(False)
+
+    def _get_pill_width(self) -> int:
+        return self._width
+
+    def _set_pill_width(self, value: int):
+        self._width = value
+        self.setFixedWidth(value)
+
+    pillWidth = Property(int, _get_pill_width, _set_pill_width)
+
+    @property
+    def active(self) -> bool:
+        return self._active
+
+    @property
+    def status_text(self) -> str:
+        return self._status_text
+
+    def set_status(self, text: str, active: bool = False):
+        text = text.strip().upper() or "READY"
+        self._status_text = text
+        self.status.setText(text)
+        self.status.setToolTip(text.title())
+        self.set_active(active)
+
+    def set_active(self, active: bool):
+        self._active = active
+        self.dot.setProperty("active", active)
+        self.dot.style().unpolish(self.dot)
+        self.dot.style().polish(self.dot)
+        target_width = 274 if active else 210
+        self._width_animation.stop()
+        self._width_animation.setStartValue(self.width())
+        self._width_animation.setEndValue(target_width)
+        self._width_animation.start()
+        if active:
+            if self._pulse.state() != QPropertyAnimation.Running:
+                self._pulse.start()
+        else:
+            self._pulse.stop()
+            self._opacity.setOpacity(1.0)
 
 
 # ---------------------------------------------------------------- toggle
@@ -352,16 +503,24 @@ class FadeStack(QStackedWidget):
             return
         self.setCurrentIndex(i)
         w = self.currentWidget()
+        target_pos = w.pos()
         eff = QGraphicsOpacityEffect(w)
         w.setGraphicsEffect(eff)
-        anim = QPropertyAnimation(eff, b"opacity", w)
-        anim.setDuration(220)
-        anim.setStartValue(0.0)
-        anim.setEndValue(1.0)
-        anim.setEasingCurve(QEasingCurve.OutCubic)
-        anim.finished.connect(lambda: w.setGraphicsEffect(None))
-        anim.start(QPropertyAnimation.DeleteWhenStopped)
-        self._anim = anim   # keep a ref
+        w.move(target_pos + QPoint(14, 0))
+        group = QParallelAnimationGroup(w)
+        opacity = QPropertyAnimation(eff, b"opacity", group)
+        opacity.setDuration(300)
+        opacity.setStartValue(0.0)
+        opacity.setEndValue(1.0)
+        opacity.setEasingCurve(QEasingCurve.OutCubic)
+        slide = QPropertyAnimation(w, b"pos", group)
+        slide.setDuration(300)
+        slide.setStartValue(w.pos())
+        slide.setEndValue(target_pos)
+        slide.setEasingCurve(QEasingCurve.OutCubic)
+        group.finished.connect(lambda: w.setGraphicsEffect(None))
+        group.start(QParallelAnimationGroup.DeleteWhenStopped)
+        self._anim = group
 
 
 # --------------------------------------------------------------- stepper

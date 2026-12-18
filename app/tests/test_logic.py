@@ -14,7 +14,7 @@ from lumen import agent, store  # noqa: E402
 from lumen.config import Settings  # noqa: E402
 from lumen.faceengine import (Enroller, Face, gallery_score,  # noqa: E402
                               Camera, scan_for_owner)
-from lumen.ui.widgets import PoseGuide  # noqa: E402
+from lumen.ui.widgets import FaceRing, PoseGuide, StatusIsland  # noqa: E402
 
 RNG = np.random.default_rng(1)
 ME = RNG.normal(size=128).astype(np.float32)
@@ -116,6 +116,47 @@ def test_pose_guide_tracks_head_direction_and_sample_progress():
     assert guide.active_step == 4
     assert guide.completed_steps == 5
     guide.close()
+    app.processEvents()
+
+
+def test_status_island_updates_state_and_animates_width():
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    island = StatusIsland()
+    island.show()
+    island.set_status("Capturing 24 / 75", True)
+    QTest.qWait(420)
+    assert island.active
+    assert island.status_text == "CAPTURING 24 / 75"
+    assert island.width() == 274
+
+    island.set_status("Face saved", False)
+    QTest.qWait(420)
+    assert not island.active
+    assert island.status_text == "FACE SAVED"
+    assert island.width() == 210
+    island.close()
+    app.processEvents()
+
+
+def test_face_ring_plays_success_tick_and_resets():
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    ring = FaceRing(size=180)
+    ring.set_done(True)
+    QTest.qWait(750)
+    assert ring.done
+    assert ring.successProgress == 1.0
+
+    ring.set_done(False)
+    assert ring.successProgress == 0.0
+    ring.close()
     app.processEvents()
 
 

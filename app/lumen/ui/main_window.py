@@ -8,14 +8,14 @@ import sys
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QHBoxLayout, QLabel,
-                               QLineEdit, QMainWindow, QPushButton,
-                               QVBoxLayout, QWidget)
+                               QGridLayout, QLineEdit, QMainWindow, QPushButton,
+                               QSizePolicy, QSpacerItem, QVBoxLayout, QWidget)
 
 from .. import store, winapi
 from ..config import Settings
 from . import theme
-from .widgets import (FadeStack, FaceRing, Glyph, PoseGuide, Segmented, Stepper, Toggle,
-                      paint_glyph)
+from .widgets import (FadeStack, FaceRing, Glyph, PoseGuide, Segmented, StatusIsland,
+                      Stepper, Toggle, paint_glyph)
 from .workers import EnrollWorker, TestWorker
 
 DEV = bool(os.environ.get("LUMEN_DEV"))   # skip real Windows calls (screenshots/tests)
@@ -189,6 +189,8 @@ class FacePage(Page):
         self.title = label("Set up Face Unlock", "title")
         self.sub = label("", "subtitle")
         self.ring = FaceRing(75, 330)
+        self.ring_guide_gap = QSpacerItem(
+            0, 78, QSizePolicy.Minimum, QSizePolicy.Fixed)
         self.pose_guide = PoseGuide()
         self.count_label = label("0 of 75 face samples", "caption")
         self.hint = label("", "hint")
@@ -208,6 +210,7 @@ class FacePage(Page):
         self.col.addWidget(self.title)
         self.col.addWidget(self.sub)
         self.col.addWidget(self.ring, 0, Qt.AlignHCenter)
+        self.col.addItem(self.ring_guide_gap)
         self.col.addWidget(self.pose_guide)
         self.col.addWidget(self.count_label)
         self.col.addWidget(self.hint)
@@ -237,6 +240,7 @@ class FacePage(Page):
     def _to_intro(self):
         self._stop_worker()
         self._state = "intro"
+        self._set_ring_guide_gap(78 if self.mode == "enroll" else 0)
         self.ring.set_done(False)
         self.ring.set_image(None)
         self.ring.set_value(0)
@@ -284,6 +288,7 @@ class FacePage(Page):
     def _begin(self):
         self._stop_worker()
         self._state = "scanning"
+        self._set_ring_guide_gap(0)
         self.cam_label.hide(); self.cam.hide()
         self.btn.hide()
         self.cancel.show()
@@ -293,6 +298,8 @@ class FacePage(Page):
         self.hint.show()
         self.problem.setText("")
         self.ring.set_face_box(None)
+        self.win.island.set_status(
+            "ENROLLING" if self.mode == "enroll" else "LOOKING FOR YOU", True)
         idx = self.win.settings.camera_index
         if self.mode == "enroll":
             self.title.setText("Move your head slowly")
@@ -326,6 +333,8 @@ class FacePage(Page):
         self.count_label.setText(f"{st.count} of {st.target} face samples")
         self.hint.setText(st.hint)
         self.problem.setText(st.problem)
+        if st.count:
+            self.win.island.set_status(f"CAPTURING {st.count} / {st.target}", True)
 
     def _set_test_frame(self, image, face_box, frame_size):
         self.ring.set_image(image)
@@ -342,6 +351,7 @@ class FacePage(Page):
         self.count_label.setText(f"{len(gallery)} of 75 face samples")
         self.hint.hide()
         self.problem.setText("")
+        self.win.island.set_status("FACE SAVED", False)
         self.btn.setText("Continue")
         self.btn.show()
         self.cancel.hide()
@@ -353,11 +363,13 @@ class FacePage(Page):
             self.ring.set_done(True)
             self.ring.set_face_box(None)
             self.title.setText("It's you!")
+            self.win.island.set_status("MATCH FOUND", False)
             self.sub.setText(f"Recognized (match {out.score:.2f}). Unlocking will work.")
             self.btn.setText("Done")
         else:
             self._state = "failed"
             self.ring.set_face_box(None)
+            self.win.island.set_status("TRY AGAIN", False)
             self.title.setText("Not recognized")
             self.sub.setText(out.reason or "Try again.")
             self.btn.setText("Try Again")
@@ -367,6 +379,8 @@ class FacePage(Page):
 
     def _on_failed(self, msg: str):
         self._state = "failed"
+        self._set_ring_guide_gap(78 if self.mode == "enroll" else 0)
+        self.win.island.set_status("CHECK CAMERA", False)
         self.title.setText("Something went wrong")
         self.sub.setText(msg)
         self.hint.hide()
@@ -374,6 +388,12 @@ class FacePage(Page):
         self.btn.show()
         self.cancel.setText("Cancel")
         self.cancel.show()
+
+    def _set_ring_guide_gap(self, height: int):
+        self.ring_guide_gap.changeSize(
+            0, height, QSizePolicy.Minimum, QSizePolicy.Fixed)
+        self.col.invalidate()
+        self.col.activate()
 
     def _stop_worker(self):
         if self.worker is not None:
@@ -555,7 +575,8 @@ class LumenWindow(QMainWindow):
         self.setWindowTitle("Lumen")
         self.settings = Settings.load()
         self.in_manage = self.settings.enrolled
-        self.setFixedSize(760, 700)
+        self.setMinimumSize(760, 700)
+        self.resize(820, 840)
 
         icon = QPixmap(128, 128)
         icon.fill(Qt.transparent)
@@ -569,6 +590,28 @@ class LumenWindow(QMainWindow):
         v = QVBoxLayout(root)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(0)
+        header = QWidget()
+        header.setObjectName("appHeader")
+        header_row = QGridLayout(header)
+        header_row.setContentsMargins(28, 16, 28, 10)
+        header_row.setHorizontalSpacing(12)
+        header_row.setColumnStretch(0, 1)
+        header_row.setColumnStretch(2, 1)
+        brand = QWidget()
+        brand_row = QHBoxLayout(brand)
+        brand_row.setContentsMargins(0, 0, 0, 0)
+        brand_row.setSpacing(9)
+        brand_icon = Glyph(32)
+        brand_name = QLabel("Lumen")
+        brand_name.setObjectName("brandName")
+        brand_row.addWidget(brand_icon)
+        brand_row.addWidget(brand_name)
+        header_row.addWidget(brand, 0, 0, Qt.AlignLeft | Qt.AlignVCenter)
+        self.island = StatusIsland()
+        header_row.addWidget(self.island, 0, 1, Qt.AlignCenter)
+        header_row.addWidget(QWidget(), 0, 2)
+        v.addWidget(header)
+
         self.stack = FadeStack()
         self.pages: dict[str, Page] = {
             "welcome": WelcomePage(self),
@@ -598,6 +641,16 @@ class LumenWindow(QMainWindow):
             cur.on_hide()
         pg = self.pages[name]
         self.current = name
+        island_states = {
+            "welcome": ("WELCOME", False),
+            "password": ("ACCOUNT SETUP", False),
+            "face": ("FACE SETUP", False),
+            "options": ("PREFERENCES", False),
+            "done": ("SETUP COMPLETE", False),
+            "manage": ("FACE UNLOCK", False),
+        }
+        status, active = island_states.get(name, ("LUMEN", False))
+        self.island.set_status(status, active)
         self.stack.setCurrentIndexFade(self.stack.indexOf(pg))
         if name == "face" and not getattr(self, "_face_mode_set", False):
             pg.start_mode("enroll")

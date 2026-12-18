@@ -40,6 +40,7 @@ w.go("password"); w.pages["password"].err.setText("That password isn't right. Ch
 w._open_face("enroll"); snap("3_face_intro")
 fp = w.pages["face"]
 fp._state = "scanning"; fp.title.setText("Move your head slowly"); fp.sub.setText("")
+fp._set_ring_guide_gap(0)
 fp.cam.hide(); fp.cam_label.hide(); fp.btn.hide(); fp.hint.show()
 fp.ring.stop_pulse(); fp.ring.set_image(fake_cam()); fp.ring.set_value(41)
 fp.ring.set_face_box((210, 80, 190, 260), (640, 480))
@@ -47,7 +48,9 @@ fp.pose_guide.set_progress("Slowly turn your head to the right", 41)
 fp.count_label.setText("41 of 75 face samples")
 fp.hint.setText("Slowly turn your head to the right"); fp.problem.setText("Move a little closer")
 snap("4_face_scanning")
-fp._on_enrolled(np.zeros((75,128),np.float32)); snap("5_face_done")
+fp._on_enrolled(np.zeros((75,128),np.float32))
+QTest.qWait(350)
+snap("5_face_done")
 w.go("options"); snap("6_options")
 w.go("done"); snap("7_done")
 w.settings.enrolled = True; w.in_manage = True

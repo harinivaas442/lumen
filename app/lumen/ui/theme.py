@@ -71,6 +71,7 @@ def qss(family: str, mode: str = "light") -> str:
     return f"""
     * {{ font-family: "{family}"; color: {p["TEXT"]}; }}
     QMainWindow, QWidget#page, QWidget#root {{ background: {p["BG"]}; }}
+    QLabel#brandName {{ font-size: 18px; font-weight: 700; }}
     QLabel#title {{ font-size: 34px; font-weight: 700; letter-spacing: -0.5px; }}
     QLabel#subtitle {{ font-size: 16px; color: {p["SUBTLE"]}; }}
     QLabel#caption {{ font-size: 12px; color: {p["SUBTLE"]}; }}
@@ -107,6 +108,18 @@ def qss(family: str, mode: str = "light") -> str:
 
     QFrame#card {{ background: {p["CARD"]}; border-radius: 18px;
                    border: 1px solid {p["LINE"]}; }}
+    QFrame#island {{
+        background: #111113; border: 1px solid #2C2C2E; border-radius: 21px;
+    }}
+    QLabel#islandWordmark {{
+        color: #F5F5F7; font-size: 10px; font-weight: 700; letter-spacing: 1px;
+    }}
+    QLabel#islandStatus {{
+        color: #D1D1D6; font-size: 10px; font-weight: 600; letter-spacing: 0.3px;
+    }}
+    QLabel#islandDot {{ color: #30D158; font-size: 10px; }}
+    QLabel#islandDot[active="true"] {{ color: #0A84FF; }}
+    QFrame#islandSeparator {{ color: #48484A; }}
     QFrame#sep {{ background: {p["LINE"]}; max-height: 1px; min-height: 1px;
                   border: none; }}
     QLineEdit {{

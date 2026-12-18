@@ -16,9 +16,11 @@ original, Apple-inspired setup and enrollment UI. Project owner: **Harinivas**
   sign-in option for the enrolled Windows account. The standard PIN/password
   options remain available. It is not a second lock screen.
 - Guided face enrollment that collects 75 samples across several head positions,
-  with live face framing and a five-pose progress guide. The app stores face
-  embeddings rather than source photos; embeddings are still sensitive biometric
-  data.
+  with live face framing, a five-pose progress guide, and an animated success
+  checkmark. The app stores face embeddings rather than source photos; embeddings
+  are still sensitive biometric data.
+- An original animated status capsule in the app window. It does not overlay or
+  modify the Windows lock screen.
 - Local face detection and matching using OpenCV Zoo YuNet and SFace models.
 - A setup and management UI with **Light**, **Dark**, and **Slate** themes,
   camera preview, retry settings, and recognition preferences.

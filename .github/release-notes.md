@@ -1,11 +1,11 @@
-## Lumen 1.17
+## Lumen 1.19
 
-This is an experimental community build of Lumen for Windows. Face enrollment
-now has a live face-tracking frame and an animated five-pose guide for center,
-left, right, up, and down. The credential tile is hidden at cold boot because
+This is an experimental community build of Lumen for Windows. The app now has
+an original animated status capsule and smoother screen transitions. Face
+enrollment includes a live face-tracking frame, a five-pose guide, and an
+animated success checkmark. The credential tile is hidden at cold boot because
 its face agent only runs after a user has signed in. Use your normal PIN or
-password at startup, then use Lumen on a subsequent lock/unlock. Camera
-fallback and dark-frame detection are also improved.
+password at startup, then use Lumen on a subsequent lock/unlock.
 
 ### Included
 
@@ -16,6 +16,8 @@ fallback and dark-frame detection are also improved.
   methods available.
 - Camera backend fallback and early failure on blank/dark webcam frames.
 - Live enrollment framing, face-position brackets, and a five-pose progress guide.
+- Animated in-app status capsule and smoother page transitions.
+- Animated completion checkmark after face enrollment or a successful test.
 - A safety pause after two consecutive handled face-scan service errors.
 - Camera access troubleshooting in the setup flow and persisted camera choice.
 
