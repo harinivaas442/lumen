@@ -52,6 +52,8 @@ Root: HKLM; Subkey: "SOFTWARE\Classes\CLSID\{#ProviderGuid}\InprocServer32"; Val
 Root: HKLM; Subkey: "SOFTWARE\Classes\CLSID\{#ProviderGuid}\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"
 ; Tell Windows' sign-in UI to load it
 Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{#ProviderGuid}"; ValueType: string; ValueData: "Lumen Face Unlock"; Flags: uninsdeletekey
+; Remove this user's per-account tile marker on uninstall
+Root: HKCU; Subkey: "Software\Lumen"; ValueType: dword; ValueName: "FaceUnlockEnabled"; ValueData: "0"; Flags: uninsdeletevalue
 ; Start the background agent at sign-in (the setup app also manages this)
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Lumen"; ValueData: """{app}\Lumen.exe"" --agent"; Flags: uninsdeletevalue
 

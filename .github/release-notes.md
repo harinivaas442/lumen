@@ -10,7 +10,9 @@ also bounds lock-screen waits.
 - English setup and face-enrollment UI with Light, Dark, and Slate themes.
 - 75-sample face enrollment, local face matching, and configurable retry options.
 - An experimental Windows Credential Provider intended to add a Lumen tile to
-  the real Windows sign-in and lock screens.
+  the enrolled account's sign-in options while keeping Windows PIN/password
+  methods available.
+- Camera backend fallback and early failure on blank/dark webcam frames.
 - A safety pause after two consecutive handled face-scan service errors.
 - Camera access troubleshooting in the setup flow and persisted camera choice.
 

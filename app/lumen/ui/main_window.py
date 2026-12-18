@@ -509,6 +509,10 @@ class ManagePage(Page):
 
     def on_show(self):
         s = self.win.settings
+        if s.enrolled and winapi.IS_WIN and not s.user_sid:
+            s.user_sid = winapi.current_user_sid()
+            winapi.set_credential_provider_enabled(True)
+            s.save()
         if s.auto_disabled:
             self.status.setText("Face unlock was paused after repeated scan errors.")
         else:
@@ -628,6 +632,9 @@ class LumenWindow(QMainWindow):
     def finish_setup(self):
         s = self.settings
         s.enrolled = store.load_credentials() is not None and store.load_gallery() is not None
+        if winapi.IS_WIN:
+            s.user_sid = winapi.current_user_sid() if s.enrolled else ""
+            winapi.set_credential_provider_enabled(s.enrolled)
         s.save()
         if winapi.IS_WIN:
             try:

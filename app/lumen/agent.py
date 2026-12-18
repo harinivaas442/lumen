@@ -116,6 +116,8 @@ class AuthService:
         gal = store.load_gallery()
         if not s.enrolled or creds is None or gal is None or len(gal[0]) == 0:
             return "FAIL\nLumen isn't set up yet. Open Lumen and finish setup."
+        if not s.user_sid:
+            return "FAIL\nOpen Lumen once to finish sign-in setup. Use your password."
         emb, auto = gal
 
         cam = self._camera_factory(s.camera_index)
@@ -145,7 +147,7 @@ class AuthService:
             self._learn(emb, auto, outcome.embedding)
 
         domain, user, password = creds
-        return f"OK\n{domain}\n{user}\n{password}"
+        return f"OK\n{s.user_sid}\n{domain}\n{user}\n{password}"
 
     @staticmethod
     def _learn(emb: np.ndarray, auto: np.ndarray, new: np.ndarray) -> None:

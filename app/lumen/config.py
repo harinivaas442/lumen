@@ -43,6 +43,7 @@ class Settings:
     start_with_windows: bool = True
     enrolled: bool = False
     samples: int = 75
+    user_sid: str = ""
     consecutive_scan_errors: int = 0
     auto_disabled: bool = False
 
@@ -79,6 +80,8 @@ class Settings:
         s.consecutive_scan_errors = max(0, min(2, s.consecutive_scan_errors))
         if type(s.auto_disabled) is not bool:
             s.auto_disabled = False
+        if not isinstance(s.user_sid, str) or not s.user_sid.startswith("S-1-"):
+            s.user_sid = ""
         return s
 
     def save(self) -> None:

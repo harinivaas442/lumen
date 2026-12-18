@@ -137,7 +137,8 @@ def test_scan_stops_early_when_camera_only_returns_dark_frames():
 
 
 def test_service_does_not_retry_a_dark_camera_stream():
-    Settings(enrolled=True, auto_retries=5, scan_seconds=10.0).save()
+    Settings(enrolled=True, user_sid="S-1-5-21-1001",
+             auto_retries=5, scan_seconds=10.0).save()
     store.save_credentials("PC", "user", "password")
     store.save_gallery(np.stack([ME]))
     opened = []
@@ -151,6 +152,15 @@ def test_service_does_not_retry_a_dark_camera_stream():
     reply = service.handle_scan()
     assert "webcam image is very dark" in reply
     assert len(opened) == 1
+
+
+def test_enrolled_service_requires_a_windows_account_sid():
+    Settings(enrolled=True, user_sid="").save()
+    store.save_credentials("PC", "user", "password")
+    store.save_gallery(np.stack([ME]))
+    service = agent.AuthService(engine=FakeEngine(), camera_factory=FakeCamera)
+    reply = service.handle_scan()
+    assert reply.startswith("FAIL\nOpen Lumen once to finish sign-in setup.")
 
 
 def test_camera_tries_an_alternate_windows_backend_for_blank_frames(monkeypatch):
@@ -197,14 +207,15 @@ def test_strictness_changes_outcome():
 
 
 def test_service_end_to_end_with_storage():
-    s = Settings(enrolled=True, auto_retries=1, scan_seconds=0.5)
+    s = Settings(enrolled=True, user_sid="S-1-5-21-1001",
+                 auto_retries=1, scan_seconds=0.5)
     s.save()
     store.save_credentials("PC", "harinivas", "p@ss\nword")  # newline-safe? see below
     store.save_gallery(np.stack([person(ME) for _ in range(75)]))
     eng = FakeEngine()
     svc = agent.AuthService(engine=eng, camera_factory=FakeCamera)
     reply = svc.handle_scan()
-    assert reply.startswith("OK\nPC\nharinivas\n"), reply
+    assert reply.startswith("OK\nS-1-5-21-1001\nPC\nharinivas\n"), reply
 
     eng.identity = OTHER
     reply = svc.handle_scan()
@@ -215,7 +226,8 @@ def test_service_end_to_end_with_storage():
 
 
 def test_auto_learn_adds_sample_but_caps():
-    s = Settings(enrolled=True, auto_retries=0, scan_seconds=0.5, auto_learn=True)
+    s = Settings(enrolled=True, user_sid="S-1-5-21-1001",
+                 auto_retries=0, scan_seconds=0.5, auto_learn=True)
     s.save()
     store.save_credentials("PC", "u", "pw")
     store.save_gallery(np.stack([person(ME, 0.1) for _ in range(75)]))
@@ -237,12 +249,13 @@ def test_not_enrolled():
 
 def test_settings_validate_theme_and_safety_values():
     Settings(theme="neon", auto_retries=99, consecutive_scan_errors=9,
-             auto_disabled="yes").save()
+             auto_disabled="yes", user_sid="invalid").save()
     loaded = Settings.load()
     assert loaded.theme == "light"
     assert loaded.auto_retries == 5
     assert loaded.consecutive_scan_errors == 2
     assert loaded.auto_disabled is False
+    assert loaded.user_sid == ""
     Settings(theme="slate").save()
     assert Settings.load().theme == "slate"
 

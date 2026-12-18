@@ -12,8 +12,9 @@ original, Apple-inspired setup and enrollment UI. Project owner: **Harinivas**
 
 ## What is included
 
-- An experimental Credential Provider intended to add a Lumen tile to the real
-  Windows sign-in and lock screens. It is not a second lock screen or an overlay.
+- An experimental per-account Credential Provider intended to add Lumen as a
+  sign-in option for the enrolled Windows account. The standard PIN/password
+  options remain available. It is not a second lock screen.
 - Guided face enrollment that collects 75 samples across several head positions.
   The app stores face embeddings rather than source photos; embeddings are still
   sensitive biometric data.
@@ -56,9 +57,10 @@ until a maintainer has deliberately published one.
   context. Never share your password, face samples, or credential files.
 - Windows only permits a Credential Provider to show a limited sign-in tile;
   Lumen cannot replace the lock screen with a custom full-screen design.
-- Lumen uses its own credential tile. It cannot be embedded into Microsoft's
-  built-in PIN/password fields or turned into a Dynamic Island on the sign-in
-  screen.
+- Lumen uses its own credential tile associated with the enrolled Windows
+  account, similar to Windows Hello's separate sign-in method. It cannot be
+  embedded into Microsoft's built-in PIN/password fields or turned into a
+  Dynamic Island on the sign-in screen.
 - If the lock-screen scan reports a dark/blank webcam, test the camera in
   Lumen's setup, try another camera entry, check its physical shutter, and enable
   **Settings > Privacy & security > Camera > Let desktop apps access your camera**
@@ -96,7 +98,10 @@ installer before use.
 The project is maintained by **Harinivas**. The initial source and continued
 implementation were created with AI coding assistance from **Claude** and
 **GitHub Copilot**; the repository owner is responsible for reviewing and
-publishing changes.
+publishing changes. Lumen is also conceptually inspired by the
+[WinFace](https://github.com/nyxri0f8/winface) community project and uses
+Windows' public Credential Provider interfaces independently; Lumen does not
+include WinFace code or assets and is not affiliated with it.
 
 The included project code is licensed under the free, permissive **MIT
 License**; see [LICENSE](LICENSE). That license does not grant rights to Apple,

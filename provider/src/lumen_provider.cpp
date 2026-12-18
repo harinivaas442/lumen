@@ -6,7 +6,7 @@
 //
 // Pipe protocol (UTF-16 text, message mode):
 //   request : "SCAN"
-//   reply   : "OK\n<domain>\n<user>\n<password>"
+//   reply   : "OK\n<user SID>\n<domain>\n<user>\n<password>"
 //             "FAIL\n<short reason shown on the tile>"
 //
 // Written for MSVC (CI) but kept portable enough to syntax-check with mingw.
@@ -76,8 +76,27 @@ struct ScanResult {
     std::wstring domain, user, password, message;
 };
 
+static bool IsLumenEnabledForSid(const std::wstring& sid) {
+    if (sid.empty()) return false;
+    const std::wstring keyPath = sid + L"\\Software\\Lumen";
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_USERS, keyPath.c_str(), 0, KEY_QUERY_VALUE, &key) !=
+        ERROR_SUCCESS) {
+        return false;
+    }
+
+    DWORD enabled = 0;
+    DWORD size = sizeof(enabled);
+    DWORD type = 0;
+    const LONG result = RegQueryValueExW(
+        key, L"FaceUnlockEnabled", nullptr, &type,
+        reinterpret_cast<LPBYTE>(&enabled), &size);
+    RegCloseKey(key);
+    return result == ERROR_SUCCESS && type == REG_DWORD && enabled == 1;
+}
+
 // Blocking: talk to the agent. Runs on a worker thread.
-static ScanResult AskAgent() {
+static ScanResult AskAgent(const std::wstring& expectedSid) {
     ScanResult r;
     r.message = L"Lumen isn't running. Use your password.";
 
@@ -113,11 +132,11 @@ static ScanResult AskAgent() {
     CloseHandle(h);
     SecureZeroMemory(chunk, sizeof(chunk));
 
-    // split on '\n' into at most 4 parts
-    std::wstring parts[4];
+    // split on '\n' into at most 5 parts
+    std::wstring parts[5];
     size_t pos = 0;
     int n = 0;
-    while (n < 3) {
+    while (n < 4) {
         size_t nl = buf.find(L'\n', pos);
         if (nl == std::wstring::npos) break;
         parts[n++] = buf.substr(pos, nl - pos);
@@ -125,12 +144,15 @@ static ScanResult AskAgent() {
     }
     parts[n++] = buf.substr(pos);
 
-    if (parts[0] == L"OK" && n == 4 && !parts[2].empty()) {
+    if (parts[0] == L"OK" && n == 5 && parts[1] == expectedSid &&
+        !parts[3].empty()) {
         r.ok = true;
-        r.domain = parts[1];
-        r.user = parts[2];
-        r.password = parts[3];
+        r.domain = parts[2];
+        r.user = parts[3];
+        r.password = parts[4];
         r.message = L"Face recognized";
+    } else if (parts[0] == L"OK" && n == 5 && parts[1] != expectedSid) {
+        r.message = L"This face profile belongs to another Windows account.";
     } else if (parts[0] == L"FAIL" && n >= 2 && !parts[1].empty()) {
         r.message = parts[1];
     } else {
@@ -234,9 +256,10 @@ static HBITMAP MakeTileBitmap() {
 // ------------------------------------------------------------- credential
 class LumenProvider;
 
-class LumenCredential : public ICredentialProviderCredential {
+class LumenCredential : public ICredentialProviderCredential2 {
 public:
-    LumenCredential(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus) : _ref(1), _cpus(cpus) {
+    LumenCredential(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus, const wchar_t* sid)
+        : _ref(1), _cpus(cpus), _sid(sid ? sid : L"") {
         InterlockedIncrement(&g_cRef);
         InitializeCriticalSection(&_cs);
         _status = L"Looking for you...";
@@ -259,6 +282,7 @@ public:
         LeaveCriticalSection(&_cs);
         return r;
     }
+    const std::wstring& UserSid() const { return _sid; }
     void StartScan();
 
     // IUnknown
@@ -269,8 +293,9 @@ public:
         return c;
     }
     IFACEMETHODIMP QueryInterface(REFIID riid, void** ppv) {
-        if (riid == IID_IUnknown || riid == IID_ICredentialProviderCredential) {
-            *ppv = static_cast<ICredentialProviderCredential*>(this);
+        if (riid == IID_IUnknown || riid == IID_ICredentialProviderCredential ||
+            riid == __uuidof(ICredentialProviderCredential2)) {
+            *ppv = static_cast<ICredentialProviderCredential2*>(this);
             AddRef();
             return S_OK;
         }
@@ -299,6 +324,10 @@ public:
         return S_OK;
     }
     IFACEMETHODIMP SetDeselected() { return S_OK; }
+    IFACEMETHODIMP GetUserSid(PWSTR* ppszSid) {
+        if (!ppszSid) return E_POINTER;
+        return SHStrDupW(_sid.c_str(), ppszSid);
+    }
 
     IFACEMETHODIMP GetFieldState(DWORD id, CREDENTIAL_PROVIDER_FIELD_STATE* pcpfs,
                                  CREDENTIAL_PROVIDER_FIELD_INTERACTIVE_STATE* pcpfis) {
@@ -446,6 +475,7 @@ private:
 
     LONG _ref;
     CREDENTIAL_PROVIDER_USAGE_SCENARIO _cpus;
+    std::wstring _sid;
     CRITICAL_SECTION _cs;
     ICredentialProviderCredentialEvents* _events = nullptr;
     ICredentialProviderEvents* _provEvents = nullptr;
@@ -457,7 +487,7 @@ private:
 
 static DWORD WINAPI ScanThread(LPVOID p) {
     LumenCredential* cred = (LumenCredential*)p;
-    ScanResult r = AskAgent();
+    ScanResult r = AskAgent(cred->UserSid());
     cred->Finish(std::move(r));
     cred->Release();
     InterlockedDecrement(&g_cRef);
@@ -489,7 +519,7 @@ void LumenCredential::StartScan() {
 }
 
 // --------------------------------------------------------------- provider
-class LumenProvider : public ICredentialProvider {
+class LumenProvider : public ICredentialProvider, public ICredentialProviderSetUserArray {
 public:
     LumenProvider() : _ref(1) { InterlockedIncrement(&g_cRef); }
     ~LumenProvider() {
@@ -509,6 +539,11 @@ public:
             AddRef();
             return S_OK;
         }
+        if (riid == __uuidof(ICredentialProviderSetUserArray)) {
+            *ppv = static_cast<ICredentialProviderSetUserArray*>(this);
+            AddRef();
+            return S_OK;
+        }
         *ppv = nullptr;
         return E_NOINTERFACE;
     }
@@ -517,17 +552,53 @@ public:
         switch (cpus) {
         case CPUS_LOGON:
         case CPUS_UNLOCK_WORKSTATION:
+            if (_cred) {
+                _cred->SetProviderEvents(nullptr, 0);
+                _cred->Release();
+                _cred = nullptr;
+            }
             _cpus = cpus;
             _enabled = true;
-            if (!_cred) _cred = new (std::nothrow) LumenCredential(cpus);
-            return _cred ? S_OK : E_OUTOFMEMORY;
+            return S_OK;
         default:
             // UAC prompts, change password, etc: stay out of the way.
+            if (_cred) {
+                _cred->SetProviderEvents(nullptr, 0);
+                _cred->Release();
+                _cred = nullptr;
+            }
+            _enabled = false;
             return E_NOTIMPL;
         }
     }
     IFACEMETHODIMP SetSerialization(const CREDENTIAL_PROVIDER_CREDENTIAL_SERIALIZATION*) {
         return E_NOTIMPL;
+    }
+    IFACEMETHODIMP SetUserArray(ICredentialProviderUserArray* users) {
+        if (!users) return E_POINTER;
+        if (_cred) {
+            _cred->SetProviderEvents(nullptr, 0);
+            _cred->Release();
+            _cred = nullptr;
+        }
+        if (!_enabled) return S_OK;
+
+        DWORD count = 0;
+        HRESULT hr = users->GetCount(&count);
+        if (FAILED(hr)) return hr;
+        for (DWORD i = 0; i < count && !_cred; ++i) {
+            ICredentialProviderUser* user = nullptr;
+            if (FAILED(users->GetAt(i, &user)) || !user) continue;
+            PWSTR sid = nullptr;
+            if (SUCCEEDED(user->GetSid(&sid)) && sid &&
+                IsLumenEnabledForSid(sid)) {
+                _cred = new (std::nothrow) LumenCredential(_cpus, sid);
+            }
+            CoTaskMemFree(sid);
+            user->Release();
+        }
+        if (_cred && _events) _cred->SetProviderEvents(_events, _adviseCtx);
+        return S_OK;
     }
     IFACEMETHODIMP Advise(ICredentialProviderEvents* pcpe, UINT_PTR upAdviseContext) {
         if (_events) _events->Release();
@@ -563,8 +634,8 @@ public:
     }
     IFACEMETHODIMP GetCredentialCount(DWORD* pdwCount, DWORD* pdwDefault,
                                       BOOL* pbAutoLogonWithDefault) {
-        *pdwCount = _enabled ? 1 : 0;
-        *pdwDefault = _enabled ? 0 : CREDENTIAL_PROVIDER_NO_DEFAULT;
+        *pdwCount = (_enabled && _cred) ? 1 : 0;
+        *pdwDefault = (_enabled && _cred) ? 0 : CREDENTIAL_PROVIDER_NO_DEFAULT;
         *pbAutoLogonWithDefault = (_enabled && _cred && _cred->IsReady()) ? TRUE : FALSE;
         return S_OK;
     }

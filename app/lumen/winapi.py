@@ -26,6 +26,39 @@ def current_user() -> tuple[str, str]:
     return domain, user
 
 
+def current_user_sid() -> str:
+    """Return the signed-in user's SID for Credential Provider account matching."""
+    _need_win()
+    import win32api
+    import win32con
+    import win32security
+
+    token = win32security.OpenProcessToken(
+        win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
+    try:
+        sid = win32security.GetTokenInformation(
+            token, win32security.TokenUser)[0]
+        return win32security.ConvertSidToStringSid(sid)
+    finally:
+        win32api.CloseHandle(token)
+
+
+def set_credential_provider_enabled(enabled: bool) -> None:
+    """Mark this user profile for the per-account Lumen sign-in tile."""
+    _need_win()
+    import winreg
+
+    path = r"Software\Lumen"
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, path) as key:
+        if enabled:
+            winreg.SetValueEx(key, "FaceUnlockEnabled", 0, winreg.REG_DWORD, 1)
+        else:
+            try:
+                winreg.DeleteValue(key, "FaceUnlockEnabled")
+            except FileNotFoundError:
+                pass
+
+
 # ------------------------------------------------------------------- DPAPI
 if IS_WIN:
     from ctypes import wintypes
