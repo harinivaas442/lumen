@@ -38,7 +38,7 @@ by Apple, Microsoft, or the Glance project.
 For the latest published Windows build:
 
 1. Open the [Lumen Releases page](https://github.com/harinivaas442/lumen/releases).
-2. Open the latest release and download `Lumen-Setup-1.16.exe`.
+2. Open the latest release and download its `Lumen-Setup-<version>.exe` asset.
 3. Run the installer.
 
 The installer is unsigned, so Windows may show a publisher warning. Only install
