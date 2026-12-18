@@ -1,8 +1,9 @@
-## Lumen 1.14
+## Lumen 1.15
 
-This is an experimental community build of Lumen for Windows. It also bounds
-lock-screen scan waits and shows a password fallback message if the face scan
-service does not respond in time.
+This is an experimental community build of Lumen for Windows. It tries a second
+Windows camera backend when the first returns blank frames, stops repeated
+scans when the webcam stays dark, and gives a clearer password fallback. It
+also bounds lock-screen waits.
 
 ### Included
 
@@ -11,6 +12,7 @@ service does not respond in time.
 - An experimental Windows Credential Provider intended to add a Lumen tile to
   the real Windows sign-in and lock screens.
 - A safety pause after two consecutive handled face-scan service errors.
+- Camera access troubleshooting in the setup flow and persisted camera choice.
 
 ### Important safety notice
 

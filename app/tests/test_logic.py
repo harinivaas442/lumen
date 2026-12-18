@@ -4,6 +4,7 @@ import sys
 import tempfile
 import time
 
+import cv2
 import numpy as np
 
 os.environ["APPDATA"] = tempfile.mkdtemp()
@@ -12,7 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from lumen import agent, store  # noqa: E402
 from lumen.config import Settings  # noqa: E402
 from lumen.faceengine import (Enroller, Face, gallery_score,  # noqa: E402
-                              scan_for_owner)
+                              Camera, scan_for_owner)
 
 RNG = np.random.default_rng(1)
 ME = RNG.normal(size=128).astype(np.float32)
@@ -73,6 +74,11 @@ class FakeCamera:
         self.opened = False
 
 
+class DarkCamera(FakeCamera):
+    def read(self):
+        return np.zeros((480, 640, 3), dtype=np.uint8)
+
+
 def test_enrollment_reaches_75_and_covers_poses():
     eng = FakeEngine()
     en = Enroller(eng, min_gap_s=0.0, stall_s=0.0001)
@@ -117,6 +123,71 @@ def test_scan_accepts_owner_rejects_stranger():
     eng.present = False
     none = scan_for_owner(eng, cam, gal, 0.38, 0.3)
     assert not none.ok and "face" in none.reason
+
+
+def test_scan_stops_early_when_camera_only_returns_dark_frames():
+    cam = DarkCamera()
+    cam.open()
+    started = time.monotonic()
+    result = scan_for_owner(FakeEngine(), cam, np.stack([ME]), 0.38, 10.0)
+    elapsed = time.monotonic() - started
+    assert not result.ok
+    assert "webcam image is very dark" in result.reason
+    assert elapsed < 5.0
+
+
+def test_service_does_not_retry_a_dark_camera_stream():
+    Settings(enrolled=True, auto_retries=5, scan_seconds=10.0).save()
+    store.save_credentials("PC", "user", "password")
+    store.save_gallery(np.stack([ME]))
+    opened = []
+
+    def dark_camera(index):
+        cam = DarkCamera(index)
+        opened.append(cam)
+        return cam
+
+    service = agent.AuthService(engine=FakeEngine(), camera_factory=dark_camera)
+    reply = service.handle_scan()
+    assert "webcam image is very dark" in reply
+    assert len(opened) == 1
+
+
+def test_camera_tries_an_alternate_windows_backend_for_blank_frames(monkeypatch):
+    class Capture:
+        def __init__(self, backend):
+            self.backend = backend
+            self.released = False
+
+        def isOpened(self):
+            return True
+
+        def set(self, *_):
+            return True
+
+        def read(self):
+            if self.backend == cv2.CAP_DSHOW:
+                return True, np.zeros((480, 640, 3), dtype=np.uint8)
+            return True, textured_frame()
+
+        def release(self):
+            self.released = True
+
+    captures = []
+
+    def video_capture(index, backend):
+        capture = Capture(backend)
+        captures.append(capture)
+        return capture
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(cv2, "VideoCapture", video_capture)
+    cam = Camera()
+    assert cam.open()
+    assert cam.backend == "Media Foundation"
+    assert captures[0].released
+    assert cam.read() is not None
+    cam.close()
 
 
 def test_strictness_changes_outcome():

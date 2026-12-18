@@ -272,6 +272,7 @@ class FacePage(Page):
 
     def _cam_changed(self, _):
         self.win.settings.camera_index = int(self.cam.currentData())
+        self.win.settings.save()
 
     def _begin(self):
         self._stop_worker()

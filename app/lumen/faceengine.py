@@ -96,19 +96,49 @@ class Camera:
     def __init__(self, index: int = 0):
         self.index = index
         self.cap = None
+        self.error = ""
+        self.backend = ""
 
     def open(self) -> bool:
         backends = [cv2.CAP_DSHOW, cv2.CAP_MSMF] if sys.platform == "win32" else [cv2.CAP_ANY]
+        self.error = ""
         for be in backends:
             cap = cv2.VideoCapture(self.index, be)
-            if cap.isOpened():
-                cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+            if not cap.isOpened():
+                cap.release()
+                continue
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+
+            got_frame = False
+            got_nonblank_frame = False
+            for _ in range(12):
+                ok, frame = cap.read()
+                if ok and frame is not None and frame.size:
+                    got_frame = True
+                    if int(frame.max()) > 2:
+                        got_nonblank_frame = True
+                        break
+                time.sleep(0.05)
+
+            if got_nonblank_frame:
                 self.cap = cap
-                for _ in range(3):      # let auto-exposure settle
-                    cap.read()
+                self.backend = "DirectShow" if be == cv2.CAP_DSHOW else \
+                    "Media Foundation" if be == cv2.CAP_MSMF else "default"
                 return True
+
+            if got_frame:
+                self.error = (
+                    "The webcam is returning blank frames. Check its privacy shutter "
+                    "and Windows camera access, then try again."
+                )
             cap.release()
+
+        if not self.error:
+            self.error = (
+                "Lumen couldn't get a picture from the webcam. Check Windows camera "
+                "access and try selecting another camera."
+            )
         return False
 
     def read(self) -> Optional[np.ndarray]:
@@ -179,10 +209,16 @@ def scan_for_owner(
             continue
         if float(frame.mean()) < 35:
             dark_frames += 1
-            last_reason = "It's too dark to see you."
+            last_reason = (
+                "The webcam image is very dark. Check the privacy shutter and camera "
+                "access, or add light in front of you."
+            )
             if on_frame:
                 on_frame(frame, None, 0.0)
+            if dark_frames >= 30:
+                return ScanOutcome(False, last_reason)
             continue
+        dark_frames = 0
         faces = engine.detect(frame)
         if not faces:
             hits = 0

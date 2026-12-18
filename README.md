@@ -39,7 +39,7 @@ When a Windows build has completed successfully:
 1. Open the repository's [Actions page](https://github.com/harinivaas442/lumen/actions).
 2. Select the latest successful **Build installer** run.
 3. Under **Artifacts**, download **Lumen-Setup** and extract the downloaded ZIP.
-4. Run the included `Lumen-Setup-1.14.exe`.
+4. Run the included `Lumen-Setup-1.15.exe`.
 
 The installer is unsigned, so Windows may show a publisher warning. Only install
 a build you have reviewed and tested in a Windows VM. A release is not available
@@ -59,6 +59,10 @@ until a maintainer has deliberately published one.
 - Lumen uses its own credential tile. It cannot be embedded into Microsoft's
   built-in PIN/password fields or turned into a Dynamic Island on the sign-in
   screen.
+- If the lock-screen scan reports a dark/blank webcam, test the camera in
+  Lumen's setup, try another camera entry, check its physical shutter, and enable
+  **Settings > Privacy & security > Camera > Let desktop apps access your camera**
+  in Windows.
 - Automatic disablement applies to repeated handled scan exceptions only. Keep
   the standard Windows sign-in methods available as a fallback.
 - Face embeddings are biometric data even though the original camera frames are

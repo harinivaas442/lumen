@@ -120,7 +120,8 @@ class AuthService:
 
         cam = self._camera_factory(s.camera_index)
         if not cam.open():
-            return "FAIL\nCan't open the camera. Use your password."
+            error = getattr(cam, "error", "") or "Can't open the camera."
+            return f"FAIL\n{error} Use your password."
         try:
             outcome = None
             for attempt in range(1 + max(0, int(s.auto_retries))):
@@ -130,6 +131,8 @@ class AuthService:
                     f"({outcome.reason})")
                 if outcome.ok:
                     break
+                if outcome.reason.startswith("The webcam image is very dark"):
+                    return "FAIL\n" + outcome.reason + " Use your password."
         finally:
             cam.close()
 

@@ -39,7 +39,8 @@ class EnrollWorker(QThread):
             return
         cam = Camera(self.camera_index)
         if not cam.open():
-            self.failed.emit("Couldn't open the camera. Is another app using it?")
+            self.failed.emit(cam.error or
+                             "Couldn't open the camera. Check Windows camera access.")
             return
         enroller = Enroller(engine, target=self.target)
         try:
@@ -85,7 +86,8 @@ class TestWorker(QThread):
             return
         cam = Camera(self.camera_index)
         if not cam.open():
-            self.failed.emit("Couldn't open the camera. Is another app using it?")
+            self.failed.emit(cam.error or
+                             "Couldn't open the camera. Check Windows camera access.")
             return
         try:
             out = scan_for_owner(
