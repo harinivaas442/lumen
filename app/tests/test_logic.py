@@ -14,6 +14,7 @@ from lumen import agent, store  # noqa: E402
 from lumen.config import Settings  # noqa: E402
 from lumen.faceengine import (Enroller, Face, gallery_score,  # noqa: E402
                               Camera, scan_for_owner)
+from lumen.ui.widgets import PoseGuide  # noqa: E402
 
 RNG = np.random.default_rng(1)
 ME = RNG.normal(size=128).astype(np.float32)
@@ -97,6 +98,25 @@ def test_enrollment_reaches_75_and_covers_poses():
     assert n == 75, n
     assert en.gallery().shape == (75, 128)
     assert len(seen) >= 3, seen
+
+
+def test_pose_guide_tracks_head_direction_and_sample_progress():
+    from PySide6.QtWidgets import QApplication
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    guide = PoseGuide()
+    guide.set_progress("Slowly turn your head to the left", 30)
+    assert guide.active_step == 1
+    assert guide.completed_steps == 2
+    guide.set_progress("Tilt your chin up a little", 74)
+    assert guide.active_step == 3
+    assert guide.completed_steps == 4
+    guide.set_progress("Tilt your chin down a little", 75)
+    assert guide.active_step == 4
+    assert guide.completed_steps == 5
+    guide.close()
+    app.processEvents()
 
 
 def test_enrollment_rejects_small_and_blurry():

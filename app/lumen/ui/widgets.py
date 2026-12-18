@@ -62,6 +62,8 @@ class FaceRing(QWidget):
         self.done = False
         self.setFixedSize(size, size)
         self._img: Optional[QPixmap] = None
+        self._face_box: Optional[tuple[int, int, int, int]] = None
+        self._frame_size = (640, 480)
         self._pulse = 0.0
         self._anim = QPropertyAnimation(self, b"pulse", self)
         self._anim.setDuration(1600)
@@ -96,6 +98,12 @@ class FaceRing(QWidget):
         self._img = QPixmap.fromImage(img) if img is not None else None
         self.update()
 
+    def set_face_box(self, box: Optional[tuple[int, int, int, int]],
+                     frame_size: tuple[int, int] = (640, 480)):
+        self._face_box = box
+        self._frame_size = frame_size
+        self.update()
+
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
@@ -113,10 +121,22 @@ class FaceRing(QWidget):
         p.setClipPath(path)
         if self._img is not None:
             side = min(self._img.width(), self._img.height())
-            src = QRectF((self._img.width() - side) / 2, (self._img.height() - side) / 2,
-                         side, side)
+            crop_left = (self._img.width() - side) / 2
+            src = QRectF(crop_left, (self._img.height() - side) / 2, side, side)
             p.drawPixmap(QRectF(c.x() - inner, c.y() - inner, inner * 2, inner * 2),
                          self._img, src)
+            if self._face_box is not None and side > 0:
+                x, y, fw, fh = self._face_box
+                frame_w, frame_h = self._frame_size
+                mirrored_x = frame_w - x - fw
+                scale = (inner * 2) / side
+                face_rect = QRectF(
+                    c.x() - inner + (mirrored_x - crop_left) * scale,
+                    c.y() - inner + y * scale,
+                    fw * scale,
+                    fh * scale,
+                )
+                self._draw_face_brackets(p, face_rect)
         else:
             p.fillPath(path, QColor(theme.CONTROL))
             paint_glyph(p, QRectF(c.x() - inner * 0.55, c.y() - inner * 0.55,
@@ -145,6 +165,98 @@ class FaceRing(QWidget):
             p.drawPolyline([QPointF(c.x() - s * 0.7, c.y() + s * 0.05),
                             QPointF(c.x() - s * 0.15, c.y() + s * 0.6),
                             QPointF(c.x() + s * 0.8, c.y() - s * 0.55)])
+
+    @staticmethod
+    def _draw_face_brackets(p: QPainter, rect: QRectF):
+        if rect.width() < 4 or rect.height() < 4:
+            return
+        p.save()
+        p.setPen(QPen(QColor(theme.BLUE), 3.2, Qt.SolidLine, Qt.RoundCap))
+        arm = min(rect.width(), rect.height()) * 0.2
+        corners = [
+            (rect.left(), rect.top(), 1, 1),
+            (rect.right(), rect.top(), -1, 1),
+            (rect.left(), rect.bottom(), 1, -1),
+            (rect.right(), rect.bottom(), -1, -1),
+        ]
+        for x, y, dx, dy in corners:
+            p.drawLine(QPointF(x, y), QPointF(x + arm * dx, y))
+            p.drawLine(QPointF(x, y), QPointF(x, y + arm * dy))
+        p.restore()
+
+
+class PoseGuide(QWidget):
+    """Five-step head-pose guide for deliberate face enrollment."""
+
+    STEPS = [
+        ("CENTER", "•"),
+        ("LEFT", "‹"),
+        ("RIGHT", "›"),
+        ("UP", "⌃"),
+        ("DOWN", "⌄"),
+    ]
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedHeight(62)
+        self._active = 0
+        self._completed = 0
+        self.setAccessibleName("Face enrollment head-position guide")
+
+    def set_progress(self, hint: str, count: int):
+        text = hint.casefold()
+        if "left" in text:
+            self._active = 1
+        elif "right" in text:
+            self._active = 2
+        elif "chin up" in text or "tilt your chin up" in text:
+            self._active = 3
+        elif "chin down" in text or "tilt your chin down" in text:
+            self._active = 4
+        else:
+            self._active = 0
+        self._completed = max(0, min(5, count // 15))
+        self.update()
+
+    @property
+    def active_step(self) -> int:
+        return self._active
+
+    @property
+    def completed_steps(self) -> int:
+        return self._completed
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        w = self.width()
+        spacing = w / len(self.STEPS)
+        cy = 19
+        line_pen = QPen(QColor(theme.LINE), 2)
+        p.setPen(line_pen)
+        p.drawLine(QPointF(spacing / 2, cy),
+                   QPointF(w - spacing / 2, cy))
+        for i, (name, icon) in enumerate(self.STEPS):
+            x = spacing * (i + 0.5)
+            complete = i < self._completed
+            active = i == self._active and not complete
+            color = QColor(theme.GREEN if complete else
+                           theme.BLUE if active else theme.TICK)
+            p.setPen(Qt.NoPen)
+            p.setBrush(color)
+            p.drawEllipse(QPointF(x, cy), 13, 13)
+            p.setPen(QColor(theme.BG if complete or active else theme.SUBTLE))
+            font = p.font()
+            font.setBold(True)
+            font.setPixelSize(14)
+            p.setFont(font)
+            p.drawText(QRectF(x - 12, cy - 12, 24, 24),
+                       Qt.AlignCenter, "✓" if complete else icon)
+            p.setPen(QColor(theme.BLUE if active else theme.SUBTLE))
+            font.setPixelSize(9)
+            p.setFont(font)
+            p.drawText(QRectF(x - spacing / 2, 39, spacing, 17),
+                       Qt.AlignCenter, name)
 
 
 # ---------------------------------------------------------------- toggle

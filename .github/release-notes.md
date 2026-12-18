@@ -1,11 +1,11 @@
-## Lumen 1.16
+## Lumen 1.17
 
-This is an experimental community build of Lumen for Windows. The credential
-tile is now hidden during cold-boot sign-in because its face agent only runs
-after a user has signed in. Use the normal Windows PIN/password at startup,
-then use Lumen on a subsequent lock/unlock. The release also tries a second
-Windows camera backend when the first returns blank frames, stops repeated
-scans when the webcam stays dark, and gives a clearer password fallback.
+This is an experimental community build of Lumen for Windows. Face enrollment
+now has a live face-tracking frame and an animated five-pose guide for center,
+left, right, up, and down. The credential tile is hidden at cold boot because
+its face agent only runs after a user has signed in. Use your normal PIN or
+password at startup, then use Lumen on a subsequent lock/unlock. Camera
+fallback and dark-frame detection are also improved.
 
 ### Included
 
@@ -15,6 +15,7 @@ scans when the webcam stays dark, and gives a clearer password fallback.
   the enrolled account's sign-in options while keeping Windows PIN/password
   methods available.
 - Camera backend fallback and early failure on blank/dark webcam frames.
+- Live enrollment framing, face-position brackets, and a five-pose progress guide.
 - A safety pause after two consecutive handled face-scan service errors.
 - Camera access troubleshooting in the setup flow and persisted camera choice.
 

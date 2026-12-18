@@ -267,6 +267,7 @@ class EnrollState:
     hint: str = BUCKET_HINTS["center"]
     problem: str = ""
     face: Optional[Face] = None
+    frame_size: tuple[int, int] = (640, 480)
     accepted: bool = False
     done: bool = False
 
@@ -320,7 +321,8 @@ class Enroller:
         now = time.monotonic()
         want = self._current_bucket()
         st = EnrollState(count=len(self.samples), target=self.target,
-                         hint=BUCKET_HINTS[want])
+                         hint=BUCKET_HINTS[want],
+                         frame_size=(frame.shape[1], frame.shape[0]))
         if len(self.samples) >= self.target:
             st.done = True
             st.hint = "All done"

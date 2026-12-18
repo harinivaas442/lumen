@@ -15,9 +15,10 @@ original, Apple-inspired setup and enrollment UI. Project owner: **Harinivas**
 - An experimental per-account Credential Provider intended to add Lumen as a
   sign-in option for the enrolled Windows account. The standard PIN/password
   options remain available. It is not a second lock screen.
-- Guided face enrollment that collects 75 samples across several head positions.
-  The app stores face embeddings rather than source photos; embeddings are still
-  sensitive biometric data.
+- Guided face enrollment that collects 75 samples across several head positions,
+  with live face framing and a five-pose progress guide. The app stores face
+  embeddings rather than source photos; embeddings are still sensitive biometric
+  data.
 - Local face detection and matching using OpenCV Zoo YuNet and SFace models.
 - A setup and management UI with **Light**, **Dark**, and **Slate** themes,
   camera preview, retry settings, and recognition preferences.

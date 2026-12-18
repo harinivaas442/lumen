@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QHBoxLayout, QLa
 from .. import store, winapi
 from ..config import Settings
 from . import theme
-from .widgets import (FadeStack, FaceRing, Glyph, Segmented, Stepper, Toggle,
+from .widgets import (FadeStack, FaceRing, Glyph, PoseGuide, Segmented, Stepper, Toggle,
                       paint_glyph)
 from .workers import EnrollWorker, TestWorker
 
@@ -189,6 +189,7 @@ class FacePage(Page):
         self.title = label("Set up Face Unlock", "title")
         self.sub = label("", "subtitle")
         self.ring = FaceRing(75, 330)
+        self.pose_guide = PoseGuide()
         self.count_label = label("0 of 75 face samples", "caption")
         self.hint = label("", "hint")
         self.problem = label("", "caption")
@@ -207,6 +208,7 @@ class FacePage(Page):
         self.col.addWidget(self.title)
         self.col.addWidget(self.sub)
         self.col.addWidget(self.ring, 0, Qt.AlignHCenter)
+        self.col.addWidget(self.pose_guide)
         self.col.addWidget(self.count_label)
         self.col.addWidget(self.hint)
         self.col.addWidget(self.problem)
@@ -246,6 +248,8 @@ class FacePage(Page):
         self.hint.hide()
         self.count_label.setText("0 of 75 face samples")
         self.count_label.setVisible(self.mode == "enroll")
+        self.pose_guide.setVisible(self.mode == "enroll")
+        self.pose_guide.set_progress("center", 0)
         if self.mode == "enroll":
             self.title.setText("Set up Face Unlock")
             self.sub.setText("Place your face in the circle, then slowly move your head "
@@ -288,6 +292,7 @@ class FacePage(Page):
         self.ring.stop_pulse()
         self.hint.show()
         self.problem.setText("")
+        self.ring.set_face_box(None)
         idx = self.win.settings.camera_index
         if self.mode == "enroll":
             self.title.setText("Move your head slowly")
@@ -308,21 +313,29 @@ class FacePage(Page):
             self.hint.setText("Look at the camera")
             self.worker = TestWorker(idx, gal[0], self.win.settings.threshold,
                                      self.win.settings.scan_seconds, self)
-            self.worker.frame.connect(self.ring.set_image)
+            self.worker.frame.connect(self._set_test_frame)
             self.worker.result.connect(self._on_test_result)
             self.worker.failed.connect(self._on_failed)
         self.worker.start()
 
     def _on_enroll_state(self, st):
         self.ring.set_value(st.count)
+        self.ring.set_face_box(
+            st.face.box if st.face is not None else None, st.frame_size)
+        self.pose_guide.set_progress(st.hint, st.count)
         self.count_label.setText(f"{st.count} of {st.target} face samples")
         self.hint.setText(st.hint)
         self.problem.setText(st.problem)
+
+    def _set_test_frame(self, image, face_box, frame_size):
+        self.ring.set_image(image)
+        self.ring.set_face_box(face_box, frame_size)
 
     def _on_enrolled(self, gallery):
         store.save_gallery(gallery)
         self._state = "done"
         self.ring.set_done(True)
+        self.ring.set_face_box(None)
         self.title.setText("Face captured")
         self.sub.setText(f"Saved {len(gallery)} face samples on this PC. Source images "
                          "are not kept.")
@@ -338,11 +351,13 @@ class FacePage(Page):
         if out.ok:
             self._state = "done"
             self.ring.set_done(True)
+            self.ring.set_face_box(None)
             self.title.setText("It's you!")
             self.sub.setText(f"Recognized (match {out.score:.2f}). Unlocking will work.")
             self.btn.setText("Done")
         else:
             self._state = "failed"
+            self.ring.set_face_box(None)
             self.title.setText("Not recognized")
             self.sub.setText(out.reason or "Try again.")
             self.btn.setText("Try Again")

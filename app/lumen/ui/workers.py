@@ -51,7 +51,6 @@ class EnrollWorker(QThread):
                     continue
                 self.frame.emit(to_qimage(f))
                 st = enroller.feed(f)
-                st.face = None            # not needed by the UI; keep signal light
                 self.state.emit(st)
                 if st.done:
                     self.finished_ok.emit(enroller.gallery())
@@ -61,7 +60,7 @@ class EnrollWorker(QThread):
 
 
 class TestWorker(QThread):
-    frame = Signal(QImage)
+    frame = Signal(QImage, object, object)
     result = Signal(object)       # ScanOutcome
     failed = Signal(str)
 
@@ -93,7 +92,10 @@ class TestWorker(QThread):
             out = scan_for_owner(
                 engine, cam, self.gallery, self.threshold, self.seconds,
                 should_abort=lambda: self._stop,
-                on_frame=lambda fr, face, score: self.frame.emit(to_qimage(fr)))
+                on_frame=lambda fr, face, score: self.frame.emit(
+                    to_qimage(fr),
+                    face.box if face is not None else None,
+                    (fr.shape[1], fr.shape[0])))
             self.result.emit(out)
         finally:
             cam.close()
