@@ -39,7 +39,7 @@ When a Windows build has completed successfully:
 1. Open the repository's [Actions page](https://github.com/harinivaas442/lumen/actions).
 2. Select the latest successful **Build installer** run.
 3. Under **Artifacts**, download **Lumen-Setup** and extract the downloaded ZIP.
-4. Run the included `Lumen-Setup-0.1.0.exe`.
+4. Run the included `Lumen-Setup-1.13.exe`.
 
 The installer is unsigned, so Windows may show a publisher warning. Only install
 a build you have reviewed and tested in a Windows VM. A release is not available
