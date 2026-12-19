@@ -371,8 +371,10 @@ if __name__ == "__main__":
 
 
 # ------------------------------------------------- lock-screen scanner (1.20)
-def test_scan_once_prints_one_utf16_reply(monkeypatch, capsysbinary):
-    from lumen import agent, scanner
+def test_scan_once_prints_one_utf16_reply(monkeypatch):
+    from lumen import agent, scanner, winapi
+    sent = []
+    monkeypatch.setattr(winapi, "write_stdout", lambda b: sent.append(b))
     s = Settings(enrolled=True, auto_retries=0, scan_seconds=0.5, user_sid="S-1-5-21-1")
     s.save()
     store.save_credentials("PC", "harinivas", "pw\nwith newline")
@@ -388,15 +390,18 @@ def test_scan_once_prints_one_utf16_reply(monkeypatch, capsysbinary):
                             setattr(self, "paused", False) or
                             setattr(self, "_safety_disabled", False)))
     assert scanner.run_scan_once() == 0
-    out = capsysbinary.readouterr().out.decode("utf-16-le")
+    assert len(sent) == 1
+    out = sent[0].decode("utf-16-le")
     assert out.startswith("OK\nS-1-5-21-1\nPC\nharinivas\npw\nwith newline"), out
 
 
-def test_scan_once_failure_reply_is_fail(monkeypatch, capsysbinary):
-    from lumen import agent, scanner
+def test_scan_once_failure_reply_is_fail(monkeypatch):
+    from lumen import agent, scanner, winapi
+    sent = []
+    monkeypatch.setattr(winapi, "write_stdout", lambda b: sent.append(b))
     Settings(enrolled=False).save()
     assert scanner.run_scan_once() == 0
-    out = capsysbinary.readouterr().out.decode("utf-16-le")
+    out = sent[0].decode("utf-16-le")
     assert out.startswith("FAIL\n") and "isn't set up" in out
 
 
