@@ -7,7 +7,43 @@ import json
 import numpy as np
 
 from . import winapi
-from .config import data_dir
+from .config import data_dir, legacy_dir
+
+def _write_private(path, blob: bytes) -> None:
+    existed = path.exists()
+    try:
+        path.write_bytes(blob)
+    except PermissionError:
+        path.unlink(missing_ok=True)
+        path.write_bytes(blob)
+    if not existed:
+        winapi.restrict_file(path)
+
+
+def migrate_legacy() -> bool:
+    """Lumen <= 1.19 stored user-key-encrypted files in %APPDATA%. Re-save them
+    in the shared location (machine key) so the lock-screen scanner can read them.
+    Must run as the signed-in user. Returns True if anything was migrated."""
+    old = legacy_dir()
+    if old == data_dir() or not old.exists():
+        return False
+    moved = False
+    try:
+        if not (data_dir() / _SECRET).exists() and (old / _SECRET).exists():
+            j = json.loads(winapi.dpapi_unprotect((old / _SECRET).read_bytes()))
+            save_credentials(j["d"], j["u"], j["p"])
+            moved = True
+        if not (data_dir() / _GALLERY).exists() and (old / _GALLERY).exists():
+            raw = winapi.dpapi_unprotect((old / _GALLERY).read_bytes())
+            z = np.load(io.BytesIO(raw))
+            save_gallery(z["e"], z["a"])
+            moved = True
+        if not (data_dir() / "settings.json").exists() and (old / "settings.json").exists():
+            (data_dir() / "settings.json").write_bytes((old / "settings.json").read_bytes())
+    except Exception:
+        return False
+    return moved
+
 
 _GALLERY = "faces.bin"
 _SECRET = "secret.bin"
@@ -20,7 +56,7 @@ def save_gallery(embeddings: np.ndarray, auto_flags: np.ndarray | None = None) -
         auto_flags = np.zeros(len(embeddings), dtype=bool)
     buf = io.BytesIO()
     np.savez(buf, e=embeddings.astype(np.float32), a=auto_flags.astype(bool))
-    (data_dir() / _GALLERY).write_bytes(winapi.dpapi_protect(buf.getvalue()))
+    _write_private(data_dir() / _GALLERY, winapi.dpapi_protect(buf.getvalue()))
 
 
 def load_gallery() -> tuple[np.ndarray, np.ndarray] | None:
@@ -42,7 +78,7 @@ def delete_gallery() -> None:
 # ------------------------------------------------------------------ secret
 def save_credentials(domain: str, user: str, password: str) -> None:
     payload = json.dumps({"d": domain, "u": user, "p": password}).encode("utf-8")
-    (data_dir() / _SECRET).write_bytes(winapi.dpapi_protect(payload))
+    _write_private(data_dir() / _SECRET, winapi.dpapi_protect(payload))
 
 
 def load_credentials() -> tuple[str, str, str] | None:

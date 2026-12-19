@@ -1,7 +1,7 @@
 # Lumen
 
 An English-language, community-built Windows face-unlock experiment with an
-original, Apple-inspired setup and enrollment UI. Project owner: **Harinivas**
+original, Apple-inspired setup and enrollment UI. Project owner: **Harinivaas**
 ([@harinivaas442](https://github.com/harinivaas442)).
 
 > **Experimental security software — use a Windows virtual machine first.**
@@ -54,25 +54,27 @@ until a maintainer has deliberately published one.
   Printed photos or video replays may fool face matching. Do not use this as a
   security boundary on a shared or high-risk device.
 - The app asks for the Windows account password so the provider can submit it
-  after a match. It encrypts the saved value with Windows DPAPI for the current
-  account, but software running as that account can use the same protection
-  context. Never share your password, face samples, or credential files.
+  after a match. It encrypts the saved value with the Windows machine key (so the
+  sign-in screen can read it before anyone has signed in) and restricts the file
+  to SYSTEM, administrators and your account. Software running with those rights
+  can still read it. Never share your password, face samples, or credential files.
 - Windows only permits a Credential Provider to show a limited sign-in tile;
   Lumen cannot replace the lock screen with a custom full-screen design.
 - Lumen uses its own credential tile associated with the enrolled Windows
   account, similar to Windows Hello's separate sign-in method. It cannot be
   embedded into Microsoft's built-in PIN/password fields or turned into a
   Dynamic Island on the sign-in screen.
-- **Not available at cold boot.** The face agent runs in your signed-in desktop
-  session, so Lumen is only available after you have signed in once and then
-  lock or wake the PC. At startup, use your normal PIN/password; Lumen's tile is
-  intentionally hidden rather than shown in a state that cannot work.
+- **Works before you sign in (since 1.20).** The Windows sign-in screen starts
+  Lumen's own scanner (`Lumen.exe --scan-once`), the same way WinFace-style tools
+  work, so no background app is needed and it also works after a restart. If your
+  webcam isn't ready yet at startup, wait a few seconds and tap **Try again**.
 - If the lock-screen scan reports a dark/blank webcam, test the camera in
   Lumen's setup, try another camera entry, check its physical shutter, and enable
   **Settings > Privacy & security > Camera > Let desktop apps access your camera**
   in Windows.
-- Automatic disablement applies to repeated handled scan exceptions only. Keep
-  the standard Windows sign-in methods available as a fallback.
+- **Crash safeguard:** if the Windows sign-in screen crashes twice while Lumen is
+  loaded, Lumen switches itself off (re-enable it from the Lumen app). A separate
+  pause also applies to repeated handled scan errors. Keep PIN/password available.
 - Face embeddings are biometric data even though the original camera frames are
   not saved by the enrollment flow.
 
@@ -101,7 +103,7 @@ installer before use.
 
 ## Credits and license
 
-The project is maintained by **Harinivas**. The initial source and continued
+The project is maintained by **Harinivaas**. The initial source and continued
 implementation were created with AI coding assistance from **Claude** and
 **GitHub Copilot**; the repository owner is responsible for reviewing and
 publishing changes. Lumen is also conceptually inspired by the

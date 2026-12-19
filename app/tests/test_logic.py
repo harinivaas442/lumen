@@ -368,3 +368,52 @@ def test_pipe_scan_timeout_returns_password_fallback_and_counts_errors():
 if __name__ == "__main__":
     import pytest
     raise SystemExit(pytest.main([__file__, "-q"]))
+
+
+# ------------------------------------------------- lock-screen scanner (1.20)
+def test_scan_once_prints_one_utf16_reply(monkeypatch, capsysbinary):
+    from lumen import agent, scanner
+    s = Settings(enrolled=True, auto_retries=0, scan_seconds=0.5, user_sid="S-1-5-21-1")
+    s.save()
+    store.save_credentials("PC", "harinivas", "pw\nwith newline")
+    store.save_gallery(np.stack([person(ME) for _ in range(75)]))
+    eng = FakeEngine()
+    monkeypatch.setattr(agent, "FaceEngine", lambda: eng)
+    monkeypatch.setattr(agent, "Camera", FakeCamera)
+    monkeypatch.setattr(agent.AuthService, "__init__",
+                        lambda self, engine=None, camera_factory=FakeCamera: (
+                            setattr(self, "_engine", eng) or
+                            setattr(self, "_camera_factory", camera_factory) or
+                            setattr(self, "_busy", __import__("threading").Lock()) or
+                            setattr(self, "paused", False) or
+                            setattr(self, "_safety_disabled", False)))
+    assert scanner.run_scan_once() == 0
+    out = capsysbinary.readouterr().out.decode("utf-16-le")
+    assert out.startswith("OK\nS-1-5-21-1\nPC\nharinivas\npw\nwith newline"), out
+
+
+def test_scan_once_failure_reply_is_fail(monkeypatch, capsysbinary):
+    from lumen import agent, scanner
+    Settings(enrolled=False).save()
+    assert scanner.run_scan_once() == 0
+    out = capsysbinary.readouterr().out.decode("utf-16-le")
+    assert out.startswith("FAIL\n") and "isn't set up" in out
+
+
+def test_enabled_marker_lives_in_shared_users_folder(monkeypatch):
+    from lumen import config, winapi
+    monkeypatch.setattr(winapi, "current_user_sid", lambda: "S-1-5-21-42")
+    winapi.set_credential_provider_enabled(True)
+    marker = config.users_dir() / "S-1-5-21-42.enabled"
+    assert marker.exists()
+    winapi.set_credential_provider_enabled(False)
+    assert not marker.exists()
+
+
+def test_guard_reenable(tmp_path, monkeypatch):
+    from lumen import guard
+    monkeypatch.setenv("LUMEN_GUARD_DIR", str(tmp_path))
+    (tmp_path / "disabled.flag").write_text("x")
+    (tmp_path / "crashes.txt").write_text("2")
+    assert guard.is_disabled() and guard.crash_count() == 2
+    assert guard.reenable() and not guard.is_disabled()

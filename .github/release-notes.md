@@ -1,37 +1,25 @@
-## Lumen 1.19
+## Lumen 1.20 - works at the sign-in screen
 
-This is an experimental community build of Lumen for Windows. The app now has
-an original animated status capsule and smoother screen transitions. Face
-enrollment includes a live face-tracking frame, a five-pose guide, and an
-animated success checkmark. The credential tile is hidden at cold boot because
-its face agent only runs after a user has signed in. Use your normal PIN or
-password at startup, then use Lumen on a subsequent lock/unlock.
+**The big fix:** earlier versions relied on a background app that only starts after
+you sign in, so the Lumen option never worked at the sign-in screen. Lumen 1.20
+makes the sign-in screen start its own face scanner (like WinFace), so it works
+**before you sign in**, including after a restart.
 
-### Included
+### What changed
+- New system-level scanner started by the lock screen (`Lumen.exe --scan-once`).
+- The Lumen tile is now available at startup as well as on lock/unlock.
+- Data moved to a shared protected folder. Existing setups migrate automatically
+  the first time you open Lumen once after updating.
+- New crash safeguard: after two sign-in screen crashes Lumen switches itself off.
+- Removed the background app and the "start with Windows" option.
+- Everything from 1.19 (themes, 75-sample enrollment, face guide, success tick).
 
-- English setup and face-enrollment UI with Light, Dark, and Slate themes.
-- 75-sample face enrollment, local face matching, and configurable retry options.
-- An experimental Windows Credential Provider intended to add a Lumen tile to
-  the enrolled account's sign-in options while keeping Windows PIN/password
-  methods available.
-- Camera backend fallback and early failure on blank/dark webcam frames.
-- Live enrollment framing, face-position brackets, and a five-pose progress guide.
-- Animated in-app status capsule and smoother page transitions.
-- Animated completion checkmark after face enrollment or a successful test.
-- A safety pause after two consecutive handled face-scan service errors.
-- Camera access troubleshooting in the setup flow and persisted camera choice.
+### Update steps
+Install over the old version, then **open Lumen once** (it migrates your data and
+enables your account). If you want to be safe, re-scan your face from the Manage page.
 
 ### Important safety notice
-
-The installer is unsigned, and this Credential Provider has not been validated
-on a real Windows sign-in screen. It is not recommended for a daily-use PC.
-Test only in a disposable Windows virtual machine, retain a working password or
-PIN, and do not rely on Lumen as your only sign-in method. The scan-error pause
-cannot recover a crash inside Windows LogonUI or the native provider. A regular
-webcam can be fooled by photos or video and is not equivalent to Windows Hello's
-infrared camera.
-
-Lumen prompts for the Windows account password locally during setup because the
-provider submits it after a successful face match. The installer does not
-contain a user's password or any other personal credentials. The app uses
-Windows DPAPI to protect its local stored credential.
+Still experimental and not yet validated on many PCs. Use a Windows virtual machine
+or keep your password/PIN handy. Safe Mode does not load third-party sign-in
+modules, so you can uninstall from there if sign-in ever breaks. A regular webcam
+can be fooled by photos or video.

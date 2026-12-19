@@ -44,19 +44,51 @@ def current_user_sid() -> str:
 
 
 def set_credential_provider_enabled(enabled: bool) -> None:
-    """Mark this user profile for the per-account Lumen sign-in tile."""
-    _need_win()
-    import winreg
+    """Switch the lock-screen tile on/off for the signed-in Windows account.
 
-    path = r"Software\Lumen"
-    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, path) as key:
-        if enabled:
-            winreg.SetValueEx(key, "FaceUnlockEnabled", 0, winreg.REG_DWORD, 1)
-        else:
-            try:
-                winreg.DeleteValue(key, "FaceUnlockEnabled")
-            except FileNotFoundError:
-                pass
+    A marker file %ProgramData%\\Lumen\\users\\<SID>.enabled is what the lock
+    screen module looks for (it can read it before any user has signed in)."""
+    from .config import users_dir
+    sid = current_user_sid()
+    marker = users_dir() / f"{sid}.enabled"
+    if enabled:
+        marker.write_text("1", "ascii")
+    else:
+        marker.unlink(missing_ok=True)
+
+
+def restrict_file(path) -> None:
+    """Best effort: only SYSTEM, Administrators and the file's owner may open it."""
+    if not IS_WIN:
+        return
+    import subprocess
+    try:
+        sid = current_user_sid()
+        subprocess.run(
+            ["icacls", str(path), "/inheritance:r", "/grant:r",
+             "*S-1-5-18:F", "*S-1-5-32-544:F", f"*{sid}:F"],
+            capture_output=True, timeout=20, creationflags=0x08000000, check=False)
+    except Exception:
+        pass
+
+
+def write_stdout(data: bytes) -> None:
+    """Write raw bytes to this process's stdout handle (works in a windowed exe)."""
+    if not IS_WIN:
+        sys.stdout.buffer.write(data)
+        sys.stdout.buffer.flush()
+        return
+    from ctypes import wintypes
+    k32 = ctypes.windll.kernel32
+    k32.GetStdHandle.restype = wintypes.HANDLE
+    k32.WriteFile.argtypes = [wintypes.HANDLE, ctypes.c_char_p, wintypes.DWORD,
+                              ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+    h = k32.GetStdHandle(-11)          # STD_OUTPUT_HANDLE
+    if not h or h == wintypes.HANDLE(-1).value:
+        return
+    done = wintypes.DWORD(0)
+    k32.WriteFile(h, data, len(data), ctypes.byref(done), None)
+    k32.FlushFileBuffers(h)
 
 
 # ------------------------------------------------------------------- DPAPI
@@ -77,12 +109,15 @@ def _blob(data: bytes):
 
 
 def dpapi_protect(data: bytes) -> bytes:
-    """Encrypt for the current Windows user (only this user on this PC)."""
+    """Encrypt with the *machine* key so the SYSTEM-level lock-screen scanner can
+    open it before anyone has signed in. The files are additionally locked down
+    with an ACL (see restrict_file)."""
     if not IS_WIN:  # dev fallback so tests run on Linux (NOT secure)
         return b"DEV0" + data[::-1]
     inb, _keep = _blob(data)
     out = _BLOB()
-    if not _crypt32.CryptProtectData(ctypes.byref(inb), "Lumen", None, None, None, 0,
+    if not _crypt32.CryptProtectData(ctypes.byref(inb), "Lumen", None, None, None,
+                                     0x4,  # CRYPTPROTECT_LOCAL_MACHINE
                                      ctypes.byref(out)):
         raise ctypes.WinError()
     try:

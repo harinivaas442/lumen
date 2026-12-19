@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 import os
-import subprocess
-import sys
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
@@ -11,7 +9,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QHBoxLayout, QLa
                                QGridLayout, QLineEdit, QMainWindow, QPushButton,
                                QSizePolicy, QSpacerItem, QVBoxLayout, QWidget)
 
-from .. import store, winapi
+from .. import guard, store, winapi
 from ..config import Settings
 from . import theme
 from .widgets import (FadeStack, FaceRing, Glyph, PoseGuide, Segmented, StatusIsland,
@@ -449,10 +447,6 @@ class OptionsPage(Page):
         self.learn = self._toggle_row(cl, "Keep learning my face",
                                       "Adapts to glasses, haircuts and lighting.",
                                       s.auto_learn)
-        cl.addWidget(sep())
-        self.autostart = self._toggle_row(cl, "Start Lumen when I sign in",
-                                          "Needed for lock screen unlock.",
-                                          s.start_with_windows)
         self.col.addWidget(c)
         self.col.addStretch(2)
         self.btn = primary("Continue")
@@ -479,7 +473,6 @@ class OptionsPage(Page):
         self.seg.set_value(s.strictness)
         self.retries.setValue(s.auto_retries)
         self.learn.setChecked(s.auto_learn)
-        self.autostart.setChecked(s.start_with_windows)
         self.btn.setText("Continue" if not self.win.in_manage else "Save")
 
     def _save(self):
@@ -488,7 +481,6 @@ class OptionsPage(Page):
         s.strictness = self.seg.value() or "balanced"
         s.auto_retries = self.retries.value()
         s.auto_learn = self.learn.isChecked()
-        s.start_with_windows = self.autostart.isChecked()
         s.save()
         app = QApplication.instance()
         theme.apply(app, s.theme)
@@ -552,13 +544,18 @@ class ManagePage(Page):
             s.user_sid = winapi.current_user_sid()
             winapi.set_credential_provider_enabled(True)
             s.save()
-        if s.auto_disabled:
+        crashed = guard.is_disabled()
+        if crashed:
+            self.status.setText("Face unlock switched itself off after the Windows "
+                                "sign-in screen crashed twice.")
+        elif s.auto_disabled:
             self.status.setText("Face unlock was paused after repeated scan errors.")
         else:
             self.status.setText("Face unlock is on." if s.enrolled else "Setup isn't finished.")
-        self.safety_reset.setVisible(s.auto_disabled)
+        self.safety_reset.setVisible(s.auto_disabled or crashed)
 
     def _reset_safety_pause(self):
+        guard.reenable()
         self.win.settings.auto_disabled = False
         self.win.settings.consecutive_scan_errors = 0
         self.win.settings.save()
@@ -573,6 +570,11 @@ class LumenWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Lumen")
+        if winapi.IS_WIN:
+            try:
+                store.migrate_legacy()      # pick up data from Lumen <= 1.19
+            except Exception:
+                pass
         self.settings = Settings.load()
         self.in_manage = self.settings.enrolled
         self.setMinimumSize(760, 700)
@@ -708,15 +710,6 @@ class LumenWindow(QMainWindow):
             s.user_sid = winapi.current_user_sid() if s.enrolled else ""
             winapi.set_credential_provider_enabled(s.enrolled)
         s.save()
-        if winapi.IS_WIN:
-            try:
-                winapi.set_autostart(s.start_with_windows, winapi.agent_command())
-            except Exception:
-                pass
-            cmd = [sys.executable] if getattr(sys, "frozen", False) else \
-                [sys.executable, "-m", "lumen"]
-            subprocess.Popen(cmd + ["--agent"],
-                             creationflags=0x00000008 | 0x08000000)  # detached, no console
         self.close()
 
     def closeEvent(self, e):

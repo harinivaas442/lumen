@@ -1,13 +1,13 @@
 // Lumen Face Unlock - Windows Credential Provider
-// Runs inside LogonUI.exe (lock screen / sign-in). It asks the Lumen agent
-// (running in the signed-in user's session) over a named pipe to scan the
-// user's face. If the agent says "OK", the provider hands the stored
-// credentials to Windows exactly like the password tile would.
-//
-// Pipe protocol (UTF-16 text, message mode):
-//   request : "SCAN"
+// Runs inside LogonUI.exe (sign-in / lock screen). To check your face it starts
+//     <install folder>\Lumen.exe --scan-once
+// as a child process (so it runs as SYSTEM, exactly like LogonUI itself, and works
+// before anyone has signed in). The child opens the webcam, looks for the owner and
+// prints one reply to its stdout (UTF-16 text):
 //   reply   : "OK\n<user SID>\n<domain>\n<user>\n<password>"
 //             "FAIL\n<short reason shown on the tile>"
+// On "OK" the provider hands the credentials to Windows exactly like the password
+// tile would.
 //
 // Written for MSVC (CI) but kept portable enough to syntax-check with mingw.
 
@@ -29,12 +29,14 @@
 #include <credentialprovider.h>
 #include <new>
 #include <string>
+#include <vector>
+#include "guard.h"
 
 // {4EAE7EC7-08EE-4F6E-A902-73D78898180D}
 static const GUID CLSID_LumenProvider =
     {0x4eae7ec7, 0x08ee, 0x4f6e, {0xa9, 0x02, 0x73, 0xd7, 0x88, 0x98, 0x18, 0x0d}};
 
-static const wchar_t* kPipeName = L"\\\\.\\pipe\\LumenFaceUnlock";
+static const DWORD kScanTimeoutMs = 120000;   // hard stop for the scanner process
 
 static LONG g_cRef = 0;          // object + running-thread count (DllCanUnloadNow)
 static HINSTANCE g_hInst = nullptr;
@@ -78,59 +80,110 @@ struct ScanResult {
 
 static bool IsLumenEnabledForSid(const std::wstring& sid) {
     if (sid.empty()) return false;
-    const std::wstring keyPath = sid + L"\\Software\\Lumen";
-    HKEY key = nullptr;
-    if (RegOpenKeyExW(HKEY_USERS, keyPath.c_str(), 0, KEY_QUERY_VALUE, &key) !=
-        ERROR_SUCCESS) {
-        return false;
-    }
-
-    DWORD enabled = 0;
-    DWORD size = sizeof(enabled);
-    DWORD type = 0;
-    const LONG result = RegQueryValueExW(
-        key, L"FaceUnlockEnabled", nullptr, &type,
-        reinterpret_cast<LPBYTE>(&enabled), &size);
-    RegCloseKey(key);
-    return result == ERROR_SUCCESS && type == REG_DWORD && enabled == 1;
+    wchar_t pd[MAX_PATH] = L"";
+    DWORD n = GetEnvironmentVariableW(L"ProgramData", pd, MAX_PATH);
+    std::wstring base = (n > 0 && n < MAX_PATH) ? pd : L"C:\\ProgramData";
+    const std::wstring marker = base + L"\\Lumen\\users\\" + sid + L".enabled";
+    return GetFileAttributesW(marker.c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 
-// Blocking: talk to the agent. Runs on a worker thread.
+static std::wstring HelperPath() {
+    wchar_t p[MAX_PATH];
+    DWORD n = GetModuleFileNameW(g_hInst, p, MAX_PATH);
+    if (!n || n >= MAX_PATH) return L"";
+    std::wstring s(p, n);
+    size_t k = s.find_last_of(L'\\');
+    if (k == std::wstring::npos) return L"";
+    return s.substr(0, k) + L"\\Lumen.exe";
+}
+
+// 0 = got a reply in `out`, 1 = couldn't start the scanner, 2 = it took too long.
+static int RunScanner(std::wstring& out) {
+    const std::wstring exe = HelperPath();
+    if (exe.empty() || GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) return 1;
+    const std::wstring dir = exe.substr(0, exe.find_last_of(L'\\'));
+
+    SECURITY_ATTRIBUTES sa = {sizeof(sa), nullptr, TRUE};
+    HANDLE rd = nullptr, wr = nullptr;
+    if (!CreatePipe(&rd, &wr, &sa, 0)) return 1;
+    SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
+    HANDLE nul = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
+
+    STARTUPINFOW si = {};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    si.hStdInput = nul;
+    si.hStdOutput = wr;
+    si.hStdError = nul;
+
+    std::wstring cmd = L"\"" + exe + L"\" --scan-once";
+    std::vector<wchar_t> cl(cmd.begin(), cmd.end());
+    cl.push_back(0);
+    PROCESS_INFORMATION pi = {};
+    BOOL started = CreateProcessW(exe.c_str(), cl.data(), nullptr, nullptr, TRUE,
+                                  CREATE_NO_WINDOW, nullptr, dir.c_str(), &si, &pi);
+    CloseHandle(wr);
+    if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
+    if (!started) { CloseHandle(rd); return 1; }
+
+    std::string raw;
+    const DWORD t0 = GetTickCount();
+    int rc = 0;
+    for (;;) {
+        DWORD avail = 0;
+        if (PeekNamedPipe(rd, nullptr, 0, nullptr, &avail, nullptr) && avail) {
+            char b[2048];
+            DWORD got = 0;
+            if (ReadFile(rd, b, avail < sizeof(b) ? avail : sizeof(b), &got, nullptr) && got)
+                raw.append(b, got);
+            SecureZeroMemory(b, sizeof(b));
+            if (raw.size() > 16384) break;
+            continue;
+        }
+        if (WaitForSingleObject(pi.hProcess, 50) == WAIT_OBJECT_0) {
+            // process ended: read whatever is left
+            while (PeekNamedPipe(rd, nullptr, 0, nullptr, &avail, nullptr) && avail) {
+                char b[2048];
+                DWORD got = 0;
+                if (!ReadFile(rd, b, avail < sizeof(b) ? avail : sizeof(b), &got, nullptr) || !got)
+                    break;
+                raw.append(b, got);
+                SecureZeroMemory(b, sizeof(b));
+            }
+            break;
+        }
+        if (GetTickCount() - t0 > kScanTimeoutMs) {
+            TerminateProcess(pi.hProcess, 1);
+            rc = 2;
+            break;
+        }
+    }
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    CloseHandle(rd);
+
+    if (rc == 0) {
+        if (raw.size() >= 2)
+            out.assign(reinterpret_cast<const wchar_t*>(raw.data()), raw.size() / 2);
+        if (out.empty()) rc = 1;
+    }
+    SecureZeroMemory(&raw[0], raw.size());
+    return rc;
+}
+
+// Blocking: run the scanner and interpret its reply. Runs on a worker thread.
 static ScanResult AskAgent(const std::wstring& expectedSid) {
     ScanResult r;
-    r.message = L"Lumen isn't running. Use your password.";
-
-    HANDLE h = INVALID_HANDLE_VALUE;
-    for (int i = 0; i < 3; ++i) {
-        h = CreateFileW(kPipeName, GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-                        OPEN_EXISTING, 0, nullptr);
-        if (h != INVALID_HANDLE_VALUE) break;
-        if (GetLastError() == ERROR_PIPE_BUSY) WaitNamedPipeW(kPipeName, 3000);
-        else Sleep(300);
-    }
-    if (h == INVALID_HANDLE_VALUE) return r;
-
-    DWORD mode = PIPE_READMODE_MESSAGE;
-    SetNamedPipeHandleState(h, &mode, nullptr, nullptr);
-
-    const wchar_t req[] = L"SCAN";
-    DWORD written = 0;
-    if (!WriteFile(h, req, sizeof(req) - sizeof(wchar_t), &written, nullptr)) {
-        CloseHandle(h);
+    r.message = L"Lumen couldn't start the face scanner. Use your password.";
+    std::wstring buf;
+    int rc = RunScanner(buf);
+    if (rc == 1) return r;
+    if (rc == 2) {
+        r.message = L"The face scan took too long. Tap Try again or use your password.";
         return r;
     }
-
-    std::wstring buf;
-    wchar_t chunk[512];
-    for (;;) {
-        DWORD got = 0;
-        BOOL ok = ReadFile(h, chunk, sizeof(chunk), &got, nullptr);
-        if (got) buf.append(chunk, got / sizeof(wchar_t));
-        if (ok) break;                              // whole message read
-        if (GetLastError() != ERROR_MORE_DATA) break;
-    }
-    CloseHandle(h);
-    SecureZeroMemory(chunk, sizeof(chunk));
 
     // split on '\n' into at most 5 parts
     std::wstring parts[5];
@@ -414,6 +467,7 @@ public:
                                 CREDENTIAL_PROVIDER_STATUS_ICON* pcpsiOptionalStatusIcon) {
         *ppszOptionalStatusText = nullptr;
         *pcpsiOptionalStatusIcon = CPSI_NONE;
+        if (ntsStatus == STATUS_SUCCESS) guard::ResetCrashes();
         if (ntsStatus != STATUS_SUCCESS) {
             SHStrDupW(L"Windows rejected the saved password. Open Lumen and update it.",
                       ppszOptionalStatusText);
@@ -524,6 +578,7 @@ public:
     LumenProvider() : _ref(1) { InterlockedIncrement(&g_cRef); }
     ~LumenProvider() {
         if (_cred) _cred->Release();
+        guard::MarkClean();          // clean shutdown: not a crash
         InterlockedDecrement(&g_cRef);
     }
 
@@ -550,6 +605,7 @@ public:
 
     IFACEMETHODIMP SetUsageScenario(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus, DWORD) {
         switch (cpus) {
+        case CPUS_LOGON:
         case CPUS_UNLOCK_WORKSTATION:
             if (_cred) {
                 _cred->SetProviderEvents(nullptr, 0);
@@ -560,9 +616,7 @@ public:
             _enabled = true;
             return S_OK;
         default:
-            // The camera agent starts only after interactive sign-in, so this
-            // provider cannot authenticate at cold boot. Do not expose a tile
-            // that can only fail with "Lumen isn't running".
+            // UAC prompts, change password, etc: stay out of the way.
             if (_cred) {
                 _cred->SetProviderEvents(nullptr, 0);
                 _cred->Release();
@@ -671,6 +725,8 @@ public:
     }
     IFACEMETHODIMP CreateInstance(IUnknown* outer, REFIID riid, void** ppv) {
         if (outer) return CLASS_E_NOAGGREGATION;
+        // Crash safeguard: after 2 sign-in screen crashes Lumen switches itself off.
+        if (!guard::AllowLoad()) return CLASS_E_CLASSNOTAVAILABLE;
         LumenProvider* p = new (std::nothrow) LumenProvider();
         if (!p) return E_OUTOFMEMORY;
         HRESULT hr = p->QueryInterface(riid, ppv);

@@ -29,6 +29,15 @@ jobs:
         working-directory: app
         run: python -m pytest tests -q
 
+      - name: Set up the C++ compiler
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Test the crash safeguard logic (C++)
+        shell: cmd
+        run: |
+          cl /nologo /EHsc /std:c++17 /Iprovider\src provider\tests\test_guard.cpp /Fe:test_guard.exe
+          test_guard.exe
+
       - name: Download face models
         run: python scripts/fetch_models.py
 

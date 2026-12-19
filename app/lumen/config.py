@@ -14,11 +14,39 @@ PIPE_NAME = r"\\.\pipe\LumenFaceUnlock"
 STRICTNESS = {"relaxed": 0.33, "balanced": 0.38, "strict": 0.45}
 
 
-def data_dir() -> Path:
+def _programdata() -> Path:
+    return Path(os.environ.get("ProgramData") or r"C:\ProgramData") / "Lumen"
+
+
+def legacy_dir() -> Path:
+    """Where Lumen <= 1.19 kept per-user data (%APPDATA%\\Lumen)."""
     base = os.environ.get("APPDATA") or str(Path.home() / ".config")
-    p = Path(base) / "Lumen"
+    return Path(base) / "Lumen"
+
+
+def data_dir() -> Path:
+    """Shared data folder.
+
+    On Windows this is %ProgramData%\\Lumen\\data so the lock screen's scanner
+    (which runs as SYSTEM, before anyone has signed in) can read the same files
+    as the setup app. Elsewhere (tests, previews) it is the per-user folder."""
+    if sys.platform == "win32":
+        p = _programdata() / "data"
+        try:
+            p.mkdir(parents=True, exist_ok=True)
+            return p
+        except OSError:
+            pass
+    p = legacy_dir()
     p.mkdir(parents=True, exist_ok=True)
     return p
+
+
+def users_dir() -> Path:
+    """One marker file per Windows account that has Lumen switched on."""
+    base = _programdata() / "users" if sys.platform == "win32" else data_dir() / "users"
+    base.mkdir(parents=True, exist_ok=True)
+    return base
 
 
 def resource_dir() -> Path:
