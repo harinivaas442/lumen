@@ -154,6 +154,36 @@ def qss(family: str, mode: str = "light") -> str:
         border-color: {p["BLUE"]};
     }}
     QScrollArea#pageScroll {{ background: transparent; border: none; }}
+    QFrame#sidebar {{
+        background: {p["CARD"]}; border-right: 1px solid {p["LINE"]};
+    }}
+    QWidget#appHeader {{ background: {p["BG"]}; }}
+    QLabel#pageHeaderTitle {{ font-size: 17px; font-weight: 650; }}
+    QLabel#navSection {{
+        color: {p["SUBTLE"]}; font-size: 10px; font-weight: 700;
+        letter-spacing: 1px;
+    }}
+    QLabel#sidebarState {{
+        color: {p["SUBTLE"]}; font-size: 10px; font-weight: 600;
+        letter-spacing: 0.5px;
+    }}
+    QPushButton#navItem {{
+        background: transparent; border: none; border-radius: 11px;
+        text-align: left; padding: 0 12px; min-height: 42px;
+        font-size: 14px; font-weight: 500;
+    }}
+    QPushButton#navItem:hover {{ background: {p["CONTROL"]}; }}
+    QPushButton#navItem:checked {{
+        background: {p["CONTROL"]}; color: {p["BLUE"]}; font-weight: 650;
+    }}
+    QPushButton#sidebarToggle, QPushButton#headerToggle {{
+        background: {p["CONTROL"]}; border: 1px solid {p["LINE"]};
+        border-radius: 10px; padding: 7px 10px; font-size: 13px;
+    }}
+    QPushButton#sidebarToggle:hover, QPushButton#headerToggle:hover {{
+        border-color: {p["BLUE"]};
+    }}
+    QScrollArea#pageScroll {{ background: transparent; border: none; }}
     QFrame#island {{
         background: #111113; border: 1px solid #2C2C2E; border-radius: 21px;
     }}
