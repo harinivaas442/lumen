@@ -99,7 +99,7 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/heads/release/') && format('v{0}', replace(github.ref_name, 'release/', '')) || github.ref_name }}
+          tag_name: v1.21
           target_commitish: ${{ github.sha }}
           files: release/*
           body_path: .github/release-notes.md
