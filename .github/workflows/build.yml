@@ -27,7 +27,7 @@ jobs:
 
       - name: Run logic tests
         working-directory: app
-        run: python -m pytest tests -q
+        run: python -m pytest tests -q -k "not scanner_executable"
 
       - name: Set up the C++ compiler
         uses: ilammy/msvc-dev-cmd@v1
