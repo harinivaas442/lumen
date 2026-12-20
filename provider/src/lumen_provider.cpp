@@ -51,9 +51,15 @@ enum LUMEN_FIELD {
     LF_COUNT
 };
 
+// Field-type GUIDs that make Windows show our logo and name in the
+// "Sign-in options" row (the same ones WinFace uses). Defined here so the
+// code builds with both MSVC and MinGW headers.
+static const GUID kLumenLogoGuid  = {0x2d837775, 0xf6cd, 0x464e, {0xa7, 0x45, 0x48, 0x2f, 0xd0, 0xb4, 0x74, 0x93}};
+static const GUID kLumenLabelGuid = {0x286bbff3, 0xbad4, 0x438f, {0xb0, 0x07, 0x79, 0xb7, 0x26, 0x7c, 0x3d, 0x48}};
+
 static const CREDENTIAL_PROVIDER_FIELD_DESCRIPTOR kFields[LF_COUNT] = {
-    {LF_TILE_IMAGE, CPFT_TILE_IMAGE, (PWSTR)L"Image", {0}},
-    {LF_TITLE, CPFT_LARGE_TEXT, (PWSTR)L"Lumen", {0}},
+    {LF_TILE_IMAGE, CPFT_TILE_IMAGE, (PWSTR)L"Image", kLumenLogoGuid},
+    {LF_TITLE, CPFT_LARGE_TEXT, (PWSTR)L"Lumen", kLumenLabelGuid},
     {LF_STATUS, CPFT_SMALL_TEXT, (PWSTR)L"Status", {0}},
     {LF_RETRY, CPFT_COMMAND_LINK, (PWSTR)L"Try again", {0}},
     {LF_SUBMIT, CPFT_SUBMIT_BUTTON, (PWSTR)L"Unlock", {0}},
@@ -363,6 +369,9 @@ public:
         _events = pcpce;
         if (_events) _events->AddRef();
         LeaveCriticalSection(&_cs);
+        // Like WinFace: start looking for the face as soon as the sign-in
+        // page shows the tile, not only after it is clicked.
+        if (!IsReady()) StartScan();
         return S_OK;
     }
     IFACEMETHODIMP UnAdvise() {
