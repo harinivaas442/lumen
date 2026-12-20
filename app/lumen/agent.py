@@ -19,7 +19,7 @@ from typing import Optional
 
 import numpy as np
 
-from . import store, winapi
+from . import pause, store, winapi
 from .config import PIPE_NAME, Settings, data_dir
 from .faceengine import Camera, FaceEngine, scan_for_owner
 
@@ -128,7 +128,8 @@ class AuthService:
             outcome = None
             for attempt in range(1 + max(0, int(s.auto_retries))):
                 outcome = scan_for_owner(
-                    self._get_engine(), cam, emb, s.threshold, s.scan_seconds)
+                    self._get_engine(), cam, emb, s.threshold, s.scan_seconds,
+                    should_abort=pause.is_paused)
                 log(f"attempt {attempt + 1}: ok={outcome.ok} score={outcome.score:.3f} "
                     f"({outcome.reason})")
                 if outcome.ok:
@@ -137,6 +138,11 @@ class AuthService:
                     return "FAIL\n" + outcome.reason + " Use your password."
         finally:
             cam.close()
+
+        # The emergency hotkey may be pressed while a camera scan is running.
+        # Abort that scan and never return a password after the pause flag is set.
+        if pause.is_paused():
+            return "FAIL\nFace unlock is paused. Use your password."
 
         if outcome is None or not outcome.ok:
             return "FAIL\n" + (outcome.reason if outcome else "No result") + \
