@@ -1,6 +1,7 @@
 """Lumen setup + manage window."""
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -10,7 +11,7 @@ from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QHBoxLayout, QLabel,
                                QGridLayout, QLineEdit, QMainWindow, QPushButton,
                                QSizePolicy, QSpacerItem, QVBoxLayout, QWidget,
-                               QPlainTextEdit)
+                               QPlainTextEdit, QScrollArea, QFileDialog)
 
 from .. import guard, pause, store, winapi
 from ..config import Settings
@@ -34,26 +35,37 @@ def label(text: str, name: str = "", wrap: bool = True, center: bool = True) -> 
 
 
 class Page(QWidget):
-    """A centered single-column page."""
+    """Responsive, scroll-safe page content used by the full-window shell."""
 
     def __init__(self, win: "LumenWindow"):
         super().__init__()
         self.setObjectName("page")
         self.win = win
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 32, 0, 24)
-        row = QHBoxLayout()
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        scroll = QScrollArea(self)
+        scroll.setObjectName("pageScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        content = QWidget()
+        content.setObjectName("pageContent")
+        row = QHBoxLayout(content)
+        row.setContentsMargins(30, 28, 30, 28)
         row.addStretch(1)
-        self.col = QVBoxLayout()
-        self.col.setSpacing(14)
         holder = QWidget()
-        holder.setFixedWidth(COL_W)
-        holder.setLayout(self.col)
-        row.addWidget(holder)
+        holder.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        holder.setMaximumWidth(1080)
+        self.col = QVBoxLayout(holder)
+        self.col.setContentsMargins(0, 0, 0, 0)
+        self.col.setSpacing(18)
+        row.addWidget(holder, 1)
         row.addStretch(1)
-        outer.addLayout(row, 1)
+        scroll.setWidget(content)
+        outer.addWidget(scroll, 1)
 
-    def on_show(self):  # called when the page becomes visible
+    def on_show(self):
         pass
 
     def on_hide(self):
@@ -100,16 +112,16 @@ class WelcomePage(Page):
         self.col.addSpacing(8)
         self.col.addWidget(label("Welcome to Lumen", "title"))
         self.col.addWidget(label(
-            "Unlock your PC after you sign in, with just a glance.", "subtitle"))
+            "A face sign-in option for the real Windows sign-in screen.", "subtitle"))
         self.col.addSpacing(14)
 
         for head, body in [
-            ("For your lock screen",
-             "After signing in, lock Windows with Win + L and use Lumen there."),
+            ("Works at Windows sign-in",
+             "Choose Lumen under Sign-in options alongside your normal PIN or password."),
             ("Private by design",
-             "Your face stays on this PC. Lumen saves a face template, not photos."),
-            ("Gets better with you",
-             "Lumen learns small changes, like glasses or new lighting."),
+             "Face matching runs locally. Lumen stores face embeddings, not source photos."),
+            ("Built for an RGB webcam",
+             "No infrared camera is required, but ordinary webcams have anti-spoofing limits."),
         ]:
             r = QVBoxLayout()
             r.setSpacing(1)
@@ -131,9 +143,8 @@ class PasswordPage(Page):
         self.col.addStretch(1)
         self.col.addWidget(label("Enter your Windows password", "title"))
         self.col.addWidget(label(
-            "Lumen uses this password after a face match when you unlock Windows "
-            "after signing in. It can't unlock a fresh start before this account "
-            "has signed in.", "subtitle"))
+            "Lumen needs your Windows account password to submit the credential "
+            "after a successful face match at the Windows sign-in screen.", "subtitle"))
         self.col.addSpacing(10)
         d, u = winapi.current_user()
         self.domain, self.user = d, u
@@ -147,9 +158,9 @@ class PasswordPage(Page):
         self.err = label("", "error")
         self.col.addWidget(self.err)
         self.col.addWidget(label(
-            "It's stored encrypted with Windows data protection, so only your account "
-            "on this PC can read it. Using a PIN only? Add a password in Windows "
-            "Settings > Accounts first.", "caption"))
+            "The credential is protected with Windows DPAPI on this PC. Local "
+            "administrators and SYSTEM remain trusted. Keep your normal PIN or "
+            "password available as a fallback.", "caption"))
         self.col.addStretch(2)
         self.btn = primary("Continue")
         self.btn.clicked.connect(self.submit)
@@ -502,79 +513,117 @@ class DonePage(Page):
         self.col.addWidget(ring, 0, Qt.AlignHCenter)
         self.col.addWidget(label("You're all set", "title"))
         self.col.addWidget(label(
-            "After you've signed in to Windows, press Win + L and look at your "
-            "screen. If it doesn't recognize you right away, tap \"Try again\" "
-            "under your picture.", "subtitle"))
+            "Press Win + L or restart Windows, then choose Lumen under Sign-in "
+            "options. If the scan misses you, select Try again or use your normal "
+            "Windows PIN or password.", "subtitle"))
         self.col.addWidget(label(
-            "Lumen runs quietly in the system tray. The camera only turns on when "
-            "the lock screen asks for it.", "caption"))
+            "Lumen's scanner starts from the sign-in flow. The camera is used only "
+            "while a face scan is requested.", "caption"))
         self.col.addStretch(2)
         b = primary("Done")
         b.clicked.connect(win.finish_setup)
         self.col.addWidget(b)
 
 
-# ------------------------------------------------------------------ manage
+# ------------------------------------------------------------------ home
 class ManagePage(Page):
+    """Home dashboard: enrollment state first, then direct actions (no recents)."""
     def __init__(self, win):
         super().__init__(win)
-        self.col.addStretch(1)
-        self.col.addWidget(Glyph(84), 0, Qt.AlignHCenter)
-        self.col.addWidget(label("Lumen", "title"))
-        self.status = label("", "subtitle")
+        self.col.addWidget(label("Home", "title", center=False))
+        self.col.addWidget(label(
+            "Your face sign-in status and the controls you use most.", "subtitle",
+            center=False))
+
+        enrollment_card, ec = card()
+        ec.setContentsMargins(22, 16, 22, 16)
+        row = QHBoxLayout()
+        info = QVBoxLayout()
+        info.setSpacing(5)
+        self.enrollment = label("Face not enrolled", "rowtitle", center=False)
+        self.enrollment_detail = label(
+            "Complete face enrollment to enable the Lumen sign-in tile.",
+            "rowdesc", center=False)
+        info.addWidget(self.enrollment)
+        info.addWidget(self.enrollment_detail)
+        row.addLayout(info, 1)
+        self.enroll_button = QPushButton("Start enrollment")
+        self.enroll_button.setObjectName("primary")
+        self.enroll_button.clicked.connect(lambda: win.manage_action("rescan"))
+        row.addWidget(self.enroll_button)
+        ec.addLayout(row)
+        self.col.addWidget(enrollment_card)
+
+        self.status = label("", "rowdesc", center=False)
         self.col.addWidget(self.status)
         self.safety_reset = QPushButton("Re-enable after safety pause")
         self.safety_reset.setObjectName("tile")
         self.safety_reset.clicked.connect(self._reset_safety_pause)
         self.col.addWidget(self.safety_reset)
-        # Shown after Ctrl+Shift+Win+F: password needed to turn face unlock back on
+
         self.paused_box = QWidget()
         pb = QVBoxLayout(self.paused_box)
         pb.setContentsMargins(0, 0, 0, 0)
-        pb.addWidget(label("Face unlock is paused. Type your Windows password to turn it on again.",
-                           "caption"))
+        pb.addWidget(label(
+            "Face unlock is paused. Type your Windows password to turn it on again.",
+            "caption", center=False))
         self.resume_pw = QLineEdit()
         self.resume_pw.setEchoMode(QLineEdit.Password)
         self.resume_pw.setPlaceholderText("Windows password")
         self.resume_pw.returnPressed.connect(self._resume)
         pb.addWidget(self.resume_pw)
-        self.resume_msg = label("", "caption")
+        self.resume_msg = label("", "caption", center=False)
         pb.addWidget(self.resume_msg)
         rb = primary("Turn face unlock back on")
         rb.clicked.connect(self._resume)
         pb.addWidget(rb)
         self.col.addWidget(self.paused_box)
-        self.col.addSpacing(10)
-        for text, target in [("Test Face Unlock", "test"),
-                             ("Security & privacy", "security"),
-                             ("Settings & appearance", "options"),
-                             ("View diagnostic logs", "logs"),
-                             ("Scan my face again", "rescan"),
-                             ("Update Windows password", "password"),
-                             ("Check for updates", "updates")]:
+
+        self.col.addWidget(label("Quick actions", "rowtitle", center=False))
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(12)
+        actions = [
+            ("Test Face Unlock", "test"),
+            ("Security & privacy", "security"),
+            ("Settings", "options"),
+            ("Diagnostics & logs", "logs"),
+            ("Improve face model", "rescan"),
+            ("Credentials", "credentials"),
+        ]
+        for i, (text, target) in enumerate(actions):
             b = QPushButton(text)
             b.setObjectName("tile")
+            b.setMinimumHeight(64)
             b.setCursor(Qt.PointingHandCursor)
             b.clicked.connect(lambda _=False, t=target: win.manage_action(t))
-            self.col.addWidget(b)
-        self.col.addStretch(2)
+            grid.addWidget(b, i // 2, i % 2)
+        self.col.addLayout(grid)
         self.col.addWidget(label(
-            "To remove Lumen, use Settings > Apps > Installed apps.", "caption"))
+            "Lumen keeps Windows Hello, PIN and password sign-in available. "
+            "To remove Lumen, use Settings > Apps > Installed apps.",
+            "caption", center=False))
 
     def on_show(self):
         s = self.win.settings
-        if s.enrolled and winapi.IS_WIN and not s.user_sid:
+        enrolled = bool(s.enrolled and store.load_gallery() is not None)
+        self.enrollment.setText("Face enrolled" if enrolled else "Face not enrolled")
+        self.enrollment_detail.setText(
+            "Your face profile is saved on this PC."
+            if enrolled else "Complete face enrollment to enable the Lumen sign-in tile.")
+        self.enroll_button.setText("Improve face model" if enrolled else "Start enrollment")
+        if enrolled and winapi.IS_WIN and not s.user_sid:
             s.user_sid = winapi.current_user_sid()
             winapi.set_credential_provider_enabled(True)
             s.save()
         crashed = guard.is_disabled()
         if crashed:
-            self.status.setText("Face unlock switched itself off after the Windows "
-                                "sign-in screen crashed twice.")
+            self.status.setText(
+                "Face unlock switched itself off after the Windows sign-in screen crashed twice.")
         elif s.auto_disabled:
             self.status.setText("Face unlock was paused after repeated scan errors.")
         else:
-            self.status.setText("Face unlock is on." if s.enrolled else "Setup isn't finished.")
+            self.status.setText("Face unlock is on." if enrolled else "Setup isn't finished.")
         self.safety_reset.setVisible(s.auto_disabled or crashed)
         paused = pause.is_paused()
         self.paused_box.setVisible(paused)
@@ -595,6 +644,132 @@ class ManagePage(Page):
         self.win.settings.consecutive_scan_errors = 0
         self.win.settings.save()
         self.on_show()
+
+
+# -------------------------------------------------------------- credentials
+class CredentialsPage(Page):
+    def __init__(self, win):
+        super().__init__(win)
+        self.col.addWidget(label("Credentials", "title", center=False))
+        self.col.addWidget(label(
+            "Manage the Windows account credential used after a successful face match.",
+            "subtitle", center=False))
+        c, cl = card()
+        cl.setContentsMargins(22, 16, 22, 16)
+        d, u = winapi.current_user()
+        cl.addWidget(label("Windows account", "rowtitle", center=False))
+        cl.addWidget(label(f"{d}\\{u}", "rowdesc", center=False))
+        cl.addWidget(sep())
+        self.vault_status = label("", "rowtitle", center=False)
+        self.vault_detail = label("", "rowdesc", center=False)
+        cl.addWidget(self.vault_status)
+        cl.addWidget(self.vault_detail)
+        self.col.addWidget(c)
+        update = primary("Update Windows password")
+        update.clicked.connect(lambda: win.manage_action("password"))
+        self.col.addWidget(update)
+        self.col.addWidget(label(
+            "Lumen never displays the saved password. Changing your Windows "
+            "password requires updating the local credential here.",
+            "caption", center=False))
+
+    def on_show(self):
+        saved = store.load_credentials() is not None
+        self.vault_status.setText("Credential saved" if saved else "No credential saved")
+        self.vault_detail.setText(
+            "Protected locally with Windows DPAPI. SYSTEM and local administrators are trusted."
+            if saved else "Enter your Windows password to finish setting up face sign-in.")
+
+
+# ------------------------------------------------------------ customization
+class CustomizationPage(Page):
+    """Built-in appearance presets plus portable community theme-preset files."""
+    THEMES = [("black", "Black"), ("white", "White"), ("dark", "Dark"),
+              ("light", "Light"), ("slate", "Slate")]
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.col.addWidget(label("Customization", "title", center=False))
+        self.col.addWidget(label(
+            "Choose a look, then export a small theme preset that the community can share.",
+            "subtitle", center=False))
+        c, cl = card()
+        cl.setContentsMargins(22, 16, 22, 16)
+        cl.addWidget(label("Appearance preset", "rowtitle", center=False))
+        self.appearance = Segmented(self.THEMES, win.settings.theme)
+        cl.addWidget(self.appearance)
+        self.col.addWidget(c)
+
+        community, cc = card()
+        community.setContentsMargins(22, 16, 22, 16)
+        cc.addWidget(label("Community theme presets", "rowtitle", center=False))
+        cc.addWidget(label(
+            "Import or export a .lumentheme.json file. This first format shares "
+            "the base palette; custom artwork and animation packs can be added "
+            "through future community template versions.",
+            "rowdesc", center=False))
+        actions = QHBoxLayout()
+        export_btn = QPushButton("Export preset")
+        export_btn.setObjectName("tile")
+        export_btn.clicked.connect(self.export_theme)
+        import_btn = QPushButton("Import preset")
+        import_btn.setObjectName("tile")
+        import_btn.clicked.connect(self.import_theme)
+        actions.addWidget(export_btn)
+        actions.addWidget(import_btn)
+        cc.addLayout(actions)
+        self.col.addWidget(community)
+        self.message = label("", "caption", center=False)
+        self.col.addWidget(self.message)
+        apply_btn = primary("Apply appearance")
+        apply_btn.clicked.connect(self.apply_theme)
+        self.col.addWidget(apply_btn)
+
+    def on_show(self):
+        self.appearance.set_value(self.win.settings.theme)
+
+    def apply_theme(self):
+        self.win.settings.theme = self.appearance.value() or "light"
+        self.win.settings.save()
+        theme.apply(QApplication.instance(), self.win.settings.theme)
+        for widget in QApplication.instance().allWidgets():
+            widget.update()
+        self.message.setText("Appearance updated.")
+
+    def export_theme(self):
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export Lumen theme preset", "Lumen-Theme.lumentheme.json",
+            "Lumen theme presets (*.lumentheme.json)")
+        if not path:
+            return
+        payload = {"format": "lumen-theme", "version": 1,
+                   "name": self.appearance.value().title(),
+                   "palette": self.appearance.value()}
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(payload, f, indent=2)
+            self.message.setText("Theme preset exported.")
+        except OSError as e:
+            self.message.setText(f"Couldn't export preset: {e}")
+
+    def import_theme(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Import Lumen theme preset", "",
+            "Lumen theme presets (*.lumentheme.json)")
+        if not path:
+            return
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                payload = json.load(f)
+            palette = payload.get("palette")
+            if payload.get("format") != "lumen-theme" or payload.get("version") != 1:
+                raise ValueError("Unsupported theme preset format.")
+            if palette not in {x[0] for x in self.THEMES}:
+                raise ValueError("This preset uses an unknown palette.")
+            self.appearance.set_value(palette)
+            self.message.setText(f"Imported {payload.get('name', 'theme preset')}. Apply to use it.")
+        except (OSError, ValueError, TypeError) as e:
+            self.message.setText(f"Couldn't import preset: {e}")
 
 
 # -------------------------------------------------------------- security
@@ -687,8 +862,8 @@ class LumenWindow(QMainWindow):
                 pass
         self.settings = Settings.load()
         self.in_manage = self.settings.enrolled
-        self.setMinimumSize(760, 700)
-        self.resize(820, 840)
+        self.setMinimumSize(900, 620)
+        self.resize(1180, 780)
 
         icon = QPixmap(128, 128)
         icon.fill(Qt.transparent)
@@ -699,55 +874,91 @@ class LumenWindow(QMainWindow):
 
         root = QWidget()
         root.setObjectName("root")
-        v = QVBoxLayout(root)
-        v.setContentsMargins(0, 0, 0, 0)
-        v.setSpacing(0)
-        header = QWidget()
-        header.setObjectName("appHeader")
-        header_row = QGridLayout(header)
-        header_row.setContentsMargins(28, 16, 28, 10)
-        header_row.setHorizontalSpacing(12)
-        header_row.setColumnStretch(0, 1)
-        header_row.setColumnStretch(2, 1)
-        brand = QWidget()
-        brand_row = QHBoxLayout(brand)
-        brand_row.setContentsMargins(0, 0, 0, 0)
-        brand_row.setSpacing(9)
-        brand_icon = Glyph(32)
+        shell = QHBoxLayout(root)
+        shell.setContentsMargins(0, 0, 0, 0)
+        shell.setSpacing(0)
+
+        self.sidebar = QFrame()
+        self.sidebar.setObjectName("sidebar")
+        self.sidebar.setFixedWidth(248)
+        sidebar_layout = QVBoxLayout(self.sidebar)
+        sidebar_layout.setContentsMargins(16, 20, 16, 18)
+        sidebar_layout.setSpacing(8)
+
+        brand_row = QHBoxLayout()
+        brand_row.setContentsMargins(2, 2, 2, 18)
+        brand_icon = Glyph(34)
         brand_name = QLabel("Lumen")
         brand_name.setObjectName("brandName")
         brand_row.addWidget(brand_icon)
         brand_row.addWidget(brand_name)
-        header_row.addWidget(brand, 0, 0, Qt.AlignLeft | Qt.AlignVCenter)
+        brand_row.addStretch(1)
+        sidebar_layout.addLayout(brand_row)
+
+        self.nav_sections = []
+        self.nav_buttons = {}
+        self.nav_icons = {
+            "home": "⌂", "test": "◎", "security": "◈", "settings": "⚙",
+            "logs": "≡", "credentials": "▣", "customization": "✦",
+        }
+        nav_groups = [
+            ("WORKSPACE", [("home", "Home"), ("test", "Test"),
+                           ("security", "Security"), ("settings", "Settings"),
+                           ("logs", "Logs")]),
+            ("ACCOUNT", [("credentials", "Credentials")]),
+            ("APPEARANCE", [("customization", "Customization")]),
+        ]
+        for section_name, items in nav_groups:
+            section = QLabel(section_name)
+            section.setObjectName("navSection")
+            section.setContentsMargins(8, 14, 0, 5)
+            sidebar_layout.addWidget(section)
+            self.nav_sections.append(section)
+            for key, title in items:
+                button = QPushButton(f"{self.nav_icons[key]}   {title}")
+                button.setObjectName("navItem")
+                button.setCheckable(True)
+                button.setMinimumHeight(42)
+                button.setCursor(Qt.PointingHandCursor)
+                button.setToolTip(title)
+                button.clicked.connect(
+                    lambda _=False, target=key: self._navigate(target))
+                sidebar_layout.addWidget(button)
+                self.nav_buttons[key] = (button, title)
+        sidebar_layout.addStretch(1)
+        self.sidebar_state = QLabel("ON-DEVICE  ·  LOCAL")
+        self.sidebar_state.setObjectName("sidebarState")
+        sidebar_layout.addWidget(self.sidebar_state)
+        self.collapse_button = QPushButton("‹   Collapse sidebar")
+        self.collapse_button.setObjectName("sidebarToggle")
+        self.collapse_button.setCursor(Qt.PointingHandCursor)
+        self.collapse_button.clicked.connect(self.toggle_sidebar)
+        sidebar_layout.addWidget(self.collapse_button)
+        shell.addWidget(self.sidebar)
+
+        self.main_area = QWidget()
+        main_v = QVBoxLayout(self.main_area)
+        main_v.setContentsMargins(0, 0, 0, 0)
+        main_v.setSpacing(0)
+        header = QWidget()
+        header.setObjectName("appHeader")
+        header_row = QGridLayout(header)
+        header_row.setContentsMargins(30, 16, 30, 12)
+        header_row.setHorizontalSpacing(12)
+        header_row.setColumnStretch(0, 1)
+        header_row.setColumnStretch(2, 1)
+        self.page_title = QLabel("Home")
+        self.page_title.setObjectName("pageHeaderTitle")
+        header_row.addWidget(self.page_title, 0, 0, Qt.AlignLeft | Qt.AlignVCenter)
         self.island = StatusIsland()
         header_row.addWidget(self.island, 0, 1, Qt.AlignCenter)
-
-        # Original Lumen traffic-light controls, inspired by macOS window chrome.
-        # Keep the native Windows frame for resize and accessibility behavior.
-        traffic_lights = QWidget()
-        traffic_row = QHBoxLayout(traffic_lights)
-        traffic_row.setContentsMargins(0, 0, 0, 0)
-        traffic_row.setSpacing(8)
-        for title, color, hover, action in [
-            ("Close Lumen", "#FF5F57", "#FF7A73", self.close),
-            ("Minimize Lumen", "#FEBC2E", "#FFD05C", self.showMinimized),
-            ("Maximize or restore Lumen", "#28C840", "#55D96B",
-             self._toggle_maximize),
-        ]:
-            control = QPushButton()
-            control.setFixedSize(13, 13)
-            control.setFlat(True)
-            control.setCursor(Qt.PointingHandCursor)
-            control.setToolTip(title)
-            control.setStyleSheet(
-                f"QPushButton {{ background: {color}; border: none; "
-                f"border-radius: 6px; }} "
-                f"QPushButton:hover {{ background: {hover}; }}"
-            )
-            control.clicked.connect(action)
-            traffic_row.addWidget(control)
-        header_row.addWidget(traffic_lights, 0, 2, Qt.AlignRight | Qt.AlignVCenter)
-        v.addWidget(header)
+        self.header_toggle = QPushButton("☰")
+        self.header_toggle.setObjectName("headerToggle")
+        self.header_toggle.setFixedSize(40, 36)
+        self.header_toggle.setToolTip("Collapse or expand sidebar")
+        self.header_toggle.clicked.connect(self.toggle_sidebar)
+        header_row.addWidget(self.header_toggle, 0, 2, Qt.AlignRight | Qt.AlignVCenter)
+        main_v.addWidget(header)
 
         self.stack = FadeStack()
         self.pages: dict[str, Page] = {
@@ -759,17 +970,23 @@ class LumenWindow(QMainWindow):
             "manage": ManagePage(self),
             "security": SecurityPage(self),
             "logs": LogsPage(self),
+            "credentials": CredentialsPage(self),
+            "customization": CustomizationPage(self),
+            "credentials": CredentialsPage(self),
+            "customization": CustomizationPage(self),
         }
         for pg in self.pages.values():
             self.stack.addWidget(pg)
-        v.addWidget(self.stack, 1)
+        main_v.addWidget(self.stack, 1)
 
         self.dots = QLabel()
         self.dots.setAlignment(Qt.AlignCenter)
         self.dots.setObjectName("caption")
-        self.dots.setContentsMargins(0, 0, 0, 18)
-        v.addWidget(self.dots)
+        self.dots.setContentsMargins(0, 0, 0, 12)
+        main_v.addWidget(self.dots)
+        shell.addWidget(self.main_area, 1)
         self.setCentralWidget(root)
+
 
         self.go("manage" if self.in_manage else "welcome")
 
@@ -779,6 +996,35 @@ class LumenWindow(QMainWindow):
         else:
             self.showMaximized()
 
+    def toggle_sidebar(self):
+        collapsed = self.sidebar.width() > 100
+        self.sidebar.setFixedWidth(76 if collapsed else 248)
+        for section in self.nav_sections:
+            section.setVisible(not collapsed)
+        for key, (button, title) in self.nav_buttons.items():
+            button.setText(self.nav_icons[key] if collapsed else
+                           f"{self.nav_icons[key]}   {title}")
+            button.setToolTip(title)
+        self.collapse_button.setText("›" if collapsed else "‹   Collapse sidebar")
+        self.header_toggle.setToolTip(
+            "Expand sidebar" if collapsed else "Collapse sidebar")
+
+    def _navigate(self, target: str):
+        if target == "home":
+            self.go("manage")
+        elif target == "test":
+            self._open_face("test")
+        elif target == "security":
+            self.go("security")
+        elif target == "settings":
+            self.go("options")
+        elif target == "logs":
+            self.go("logs")
+        elif target == "credentials":
+            self.go("credentials")
+        elif target == "customization":
+            self.go("customization")
+
     # -- navigation
     def go(self, name: str):
         cur = self.stack.currentWidget()
@@ -786,6 +1032,22 @@ class LumenWindow(QMainWindow):
             cur.on_hide()
         pg = self.pages[name]
         self.current = name
+        page_titles = {
+            "welcome": "Welcome", "password": "Credentials", "face": "Face enrollment",
+            "options": "Settings", "done": "Setup complete", "manage": "Home",
+            "security": "Security", "logs": "Logs", "credentials": "Credentials",
+            "customization": "Customization",
+        }
+        self.page_title.setText(page_titles.get(name, "Lumen"))
+        selected = {
+            "manage": "home", "security": "security", "options": "settings",
+            "logs": "logs", "credentials": "credentials",
+            "customization": "customization",
+        }.get(name)
+        if name == "face" and self.pages["face"].mode == "test":
+            selected = "test"
+        for key, (button, _title) in self.nav_buttons.items():
+            button.setChecked(key == selected)
         island_states = {
             "welcome": ("WELCOME", False),
             "password": ("ACCOUNT SETUP", False),
@@ -795,6 +1057,8 @@ class LumenWindow(QMainWindow):
             "manage": ("HOME", False),
             "security": ("SECURITY", False),
             "logs": ("DIAGNOSTICS", False),
+            "credentials": ("CREDENTIALS", False),
+            "customization": ("CUSTOMIZATION", False),
         }
         status, active = island_states.get(name, ("LUMEN", False))
         self.island.set_status(status, active)
@@ -817,7 +1081,9 @@ class LumenWindow(QMainWindow):
     # -- flow callbacks
     def password_done(self):
         if self.in_manage:
-            self.go("manage")
+            target = getattr(self, "_password_return", "manage")
+            self._password_return = "manage"
+            self.go(target)
         else:
             self._open_face("enroll")
 
@@ -844,7 +1110,12 @@ class LumenWindow(QMainWindow):
         elif target == "rescan":
             self._open_face("enroll")
         elif target == "password":
+            self._password_return = "credentials"
             self.go("password")
+        elif target == "credentials":
+            self.go("credentials")
+        elif target == "customization":
+            self.go("customization")
         elif target == "options":
             self.go("options")
         elif target == "security":
