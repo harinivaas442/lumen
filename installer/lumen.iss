@@ -40,6 +40,7 @@ WelcomeLabel2=Lumen lets you unlock your PC with your face, right on the Windows
 
 [Files]
 Source: "..\app\dist\Lumen\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "..\app\dist\LumenScanner\*"; DestDir: "{app}\scanner"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "..\provider\build\Release\LumenProvider.dll"; DestDir: "{app}"; Flags: ignoreversion restartreplace uninsrestartdelete
 
 [Dirs]
