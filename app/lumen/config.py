@@ -92,7 +92,7 @@ class Settings:
                         setattr(s, k, v)
         except (OSError, ValueError):
             pass
-        if not isinstance(s.theme, str) or s.theme not in {"light", "dark", "slate"}:
+        if not isinstance(s.theme, str) or s.theme not in {"black", "white", "light", "dark", "slate"}:
             s.theme = "light"
         if not isinstance(s.strictness, str) or s.strictness not in STRICTNESS:
             s.strictness = "balanced"
