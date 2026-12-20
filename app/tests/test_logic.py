@@ -422,3 +422,26 @@ def test_guard_reenable(tmp_path, monkeypatch):
     (tmp_path / "crashes.txt").write_text("2")
     assert guard.is_disabled() and guard.crash_count() == 2
     assert guard.reenable() and not guard.is_disabled()
+
+
+def test_pause_flag_and_resume(tmp_path, monkeypatch):
+    from lumen import pause, winapi
+    monkeypatch.setattr(pause, "flag_path", lambda: tmp_path / "paused.flag")
+    assert not pause.is_paused()
+    pause.pause()
+    assert pause.is_paused()
+    monkeypatch.setattr(winapi, "verify_password", lambda d, u, p: p == "right")
+    assert not pause.resume("wrong", "D", "U")
+    assert pause.is_paused()
+    assert not pause.resume("", "D", "U")
+    assert pause.resume("right", "D", "U")
+    assert not pause.is_paused()
+
+
+def test_scan_once_refuses_when_paused(monkeypatch):
+    from lumen import pause, scanner, winapi
+    got = []
+    monkeypatch.setattr(pause, "is_paused", lambda: True)
+    monkeypatch.setattr(winapi, "write_stdout", lambda b: got.append(b))
+    assert scanner.run_scan_once() == 0
+    assert got and got[0].decode("utf-16-le").startswith("FAIL")

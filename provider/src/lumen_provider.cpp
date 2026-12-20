@@ -89,6 +89,9 @@ static bool IsLumenEnabledForSid(const std::wstring& sid) {
     wchar_t pd[MAX_PATH] = L"";
     DWORD n = GetEnvironmentVariableW(L"ProgramData", pd, MAX_PATH);
     std::wstring base = (n > 0 && n < MAX_PATH) ? pd : L"C:\\ProgramData";
+    // Ctrl+Shift+Win+F in the Lumen app drops this file: face unlock is paused.
+    const std::wstring paused = base + L"\\Lumen\\paused.flag";
+    if (GetFileAttributesW(paused.c_str()) != INVALID_FILE_ATTRIBUTES) return false;
     const std::wstring marker = base + L"\\Lumen\\users\\" + sid + L".enabled";
     return GetFileAttributesW(marker.c_str()) != INVALID_FILE_ATTRIBUTES;
 }

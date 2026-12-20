@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
@@ -9,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QHBoxLayout, QLa
                                QGridLayout, QLineEdit, QMainWindow, QPushButton,
                                QSizePolicy, QSpacerItem, QVBoxLayout, QWidget)
 
-from .. import guard, store, winapi
+from .. import guard, pause, store, winapi
 from ..config import Settings
 from . import theme
 from .widgets import (FadeStack, FaceRing, Glyph, PoseGuide, Segmented, StatusIsland,
@@ -524,6 +526,23 @@ class ManagePage(Page):
         self.safety_reset.setObjectName("tile")
         self.safety_reset.clicked.connect(self._reset_safety_pause)
         self.col.addWidget(self.safety_reset)
+        # Shown after Ctrl+Shift+Win+F: password needed to turn face unlock back on
+        self.paused_box = QWidget()
+        pb = QVBoxLayout(self.paused_box)
+        pb.setContentsMargins(0, 0, 0, 0)
+        pb.addWidget(label("Face unlock is paused. Type your Windows password to turn it on again.",
+                           "caption"))
+        self.resume_pw = QLineEdit()
+        self.resume_pw.setEchoMode(QLineEdit.Password)
+        self.resume_pw.setPlaceholderText("Windows password")
+        self.resume_pw.returnPressed.connect(self._resume)
+        pb.addWidget(self.resume_pw)
+        self.resume_msg = label("", "caption")
+        pb.addWidget(self.resume_msg)
+        rb = primary("Turn face unlock back on")
+        rb.clicked.connect(self._resume)
+        pb.addWidget(rb)
+        self.col.addWidget(self.paused_box)
         self.col.addSpacing(10)
         for text, target in [("Test Face Unlock", "test"),
                              ("Scan my face again", "rescan"),
@@ -553,6 +572,18 @@ class ManagePage(Page):
         else:
             self.status.setText("Face unlock is on." if s.enrolled else "Setup isn't finished.")
         self.safety_reset.setVisible(s.auto_disabled or crashed)
+        paused = pause.is_paused()
+        self.paused_box.setVisible(paused)
+        if paused:
+            self.status.setText("Face unlock is paused (" + pause.HOTKEY_TEXT + ").")
+
+    def _resume(self):
+        if pause.resume(self.resume_pw.text()):
+            self.resume_pw.clear()
+            self.resume_msg.setText("")
+            self.on_show()
+        else:
+            self.resume_msg.setText("That password wasn't accepted.")
 
     def _reset_safety_pause(self):
         guard.reenable()
@@ -573,6 +604,7 @@ class LumenWindow(QMainWindow):
         if winapi.IS_WIN:
             try:
                 store.migrate_legacy()      # pick up data from Lumen <= 1.19
+                self._start_hotkey_helper()
             except Exception:
                 pass
         self.settings = Settings.load()
@@ -710,7 +742,20 @@ class LumenWindow(QMainWindow):
             s.user_sid = winapi.current_user_sid() if s.enrolled else ""
             winapi.set_credential_provider_enabled(s.enrolled)
         s.save()
+        self._start_hotkey_helper()
         self.close()
+
+    def _start_hotkey_helper(self):
+        """Ctrl+Shift+Win+F pause shortcut: run it now and at every sign-in."""
+        if not (winapi.IS_WIN and not DEV):
+            return
+        try:
+            winapi.set_autostart(True, winapi.hotkey_command(), "LumenHotkey")
+            args = ([sys.executable, "--hotkey"] if getattr(sys, "frozen", False)
+                    else [sys.executable, "-m", "lumen", "--hotkey"])
+            subprocess.Popen(args, creationflags=0x08000000 | 0x00000008)  # no window, detached
+        except Exception:
+            pass
 
     def closeEvent(self, e):
         self.pages["face"].on_hide()

@@ -119,3 +119,7 @@ terms.
 
 > Build something thoughtful, share what you learn, and help make the next
 > person's experience safer and more welcoming.
+
+## Quick pause shortcut
+
+Press **Ctrl + Shift + Win + F** (while signed in) to switch face unlock off straight away. It stays off, even after a restart, until you open Lumen and type your Windows password to turn it back on. Your normal password and PIN are never affected.

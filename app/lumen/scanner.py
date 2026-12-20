@@ -19,7 +19,7 @@ import os
 import threading
 import traceback
 
-from . import winapi
+from . import pause, winapi
 from .agent import AuthService, log
 
 WATCHDOG_SECONDS = 110      # the lock screen gives up a little later than this
@@ -34,6 +34,10 @@ def run_scan_once() -> int:
         finally:
             os._exit(2)
 
+    if pause.is_paused():
+        winapi.write_stdout("FAIL\nFace unlock is paused. Use your password."
+                            .encode("utf-16-le"))
+        return 0
     timer = threading.Timer(WATCHDOG_SECONDS, _watchdog)
     timer.daemon = True
     timer.start()

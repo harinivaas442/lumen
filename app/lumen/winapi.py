@@ -163,17 +163,23 @@ def verify_password(domain: str, user: str, password: str) -> bool:
 _RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
-def set_autostart(enabled: bool, command: str) -> None:
+def set_autostart(enabled: bool, command: str, name: str = "Lumen") -> None:
     _need_win()
     import winreg
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, _RUN_KEY) as k:
         if enabled:
-            winreg.SetValueEx(k, "Lumen", 0, winreg.REG_SZ, command)
+            winreg.SetValueEx(k, name, 0, winreg.REG_SZ, command)
         else:
             try:
-                winreg.DeleteValue(k, "Lumen")
+                winreg.DeleteValue(k, name)
             except FileNotFoundError:
                 pass
+
+
+def hotkey_command() -> str:
+    if getattr(sys, "frozen", False):
+        return f'"{sys.executable}" --hotkey'
+    return f'"{sys.executable}" -m lumen --hotkey'
 
 
 def agent_command() -> str:
