@@ -9,7 +9,8 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QHBoxLayout, QLabel,
                                QGridLayout, QLineEdit, QMainWindow, QPushButton,
-                               QSizePolicy, QSpacerItem, QVBoxLayout, QWidget)
+                               QSizePolicy, QSpacerItem, QVBoxLayout, QWidget,
+                               QPlainTextEdit)
 
 from .. import guard, pause, store, winapi
 from ..config import Settings
@@ -545,9 +546,12 @@ class ManagePage(Page):
         self.col.addWidget(self.paused_box)
         self.col.addSpacing(10)
         for text, target in [("Test Face Unlock", "test"),
+                             ("Security & privacy", "security"),
+                             ("Settings & appearance", "options"),
+                             ("View diagnostic logs", "logs"),
                              ("Scan my face again", "rescan"),
                              ("Update Windows password", "password"),
-                             ("Preferences", "options")]:
+                             ("Check for updates", "updates")]:
             b = QPushButton(text)
             b.setObjectName("tile")
             b.setCursor(Qt.PointingHandCursor)
@@ -591,6 +595,80 @@ class ManagePage(Page):
         self.win.settings.consecutive_scan_errors = 0
         self.win.settings.save()
         self.on_show()
+
+
+# -------------------------------------------------------------- security
+class SecurityPage(Page):
+    """Plain-language view of security features actually present in this build."""
+    def __init__(self, win):
+        super().__init__(win)
+        self.col.addStretch(1)
+        self.col.addWidget(label("Security & privacy", "title"))
+        self.col.addWidget(label(
+            "A transparent view of what Lumen currently does—and what it does not yet do.",
+            "subtitle"))
+        self.profile = label("", "rowtitle")
+        self.col.addWidget(self.profile)
+        self.scan = label("", "rowdesc")
+        self.col.addWidget(self.scan)
+        self.col.addWidget(label(
+            "Liveness / anti-spoofing: Not implemented in this build. A normal RGB webcam "
+            "can be fooled by photos or video.", "rowdesc"))
+        self.col.addWidget(label(
+            "Credential vault: Windows machine-scope DPAPI encryption. A TPM-sealed vault "
+            "is not implemented yet; SYSTEM and local administrators are trusted.",
+            "rowdesc"))
+        self.col.addWidget(label(
+            "Keep your Windows PIN or password available. Lumen never removes built-in "
+            "sign-in methods.", "rowdesc"))
+        self.col.addStretch(1)
+        b = primary("Back to Home")
+        b.clicked.connect(lambda: win.go("manage"))
+        self.col.addWidget(b)
+
+    def on_show(self):
+        s = self.win.settings
+        self.profile.setText("Recognition profile: " + s.strictness.title())
+        self.scan.setText(
+            f"Scan window: {s.scan_seconds:.0f} seconds · Automatic retries: {s.auto_retries}"
+        )
+
+
+# ------------------------------------------------------------------- logs
+class LogsPage(Page):
+    """Read-only recent face-scan diagnostics."""
+    def __init__(self, win):
+        super().__init__(win)
+        self.col.addWidget(label("Diagnostics", "title"))
+        self.col.addWidget(label(
+            "Recent face-scan service messages. Passwords are not intentionally logged.",
+            "subtitle"))
+        self.viewer = QPlainTextEdit()
+        self.viewer.setReadOnly(True)
+        self.viewer.setMinimumHeight(360)
+        self.viewer.setPlaceholderText("No Lumen agent log has been created yet.")
+        self.col.addWidget(self.viewer)
+        refresh = QPushButton("Refresh logs")
+        refresh.setObjectName("tile")
+        refresh.clicked.connect(self.refresh)
+        self.col.addWidget(refresh)
+        back = primary("Back to Home")
+        back.clicked.connect(lambda: win.go("manage"))
+        self.col.addWidget(back)
+
+    def refresh(self):
+        try:
+            from ..agent import LOG
+            content = LOG.read_text("utf-8", errors="replace")
+        except OSError:
+            content = ""
+        self.viewer.setPlainText("\n".join(content.splitlines()[-200:]))
+        cursor = self.viewer.textCursor()
+        cursor.movePosition(cursor.End)
+        self.viewer.setTextCursor(cursor)
+
+    def on_show(self):
+        self.refresh()
 
 
 # ------------------------------------------------------------------- window
@@ -643,7 +721,32 @@ class LumenWindow(QMainWindow):
         header_row.addWidget(brand, 0, 0, Qt.AlignLeft | Qt.AlignVCenter)
         self.island = StatusIsland()
         header_row.addWidget(self.island, 0, 1, Qt.AlignCenter)
-        header_row.addWidget(QWidget(), 0, 2)
+
+        # Original Lumen traffic-light controls, inspired by macOS window chrome.
+        # Keep the native Windows frame for resize and accessibility behavior.
+        traffic_lights = QWidget()
+        traffic_row = QHBoxLayout(traffic_lights)
+        traffic_row.setContentsMargins(0, 0, 0, 0)
+        traffic_row.setSpacing(8)
+        for title, color, hover, action in [
+            ("Close Lumen", "#FF5F57", "#FF7A73", self.close),
+            ("Minimize Lumen", "#FEBC2E", "#FFD05C", self.showMinimized),
+            ("Maximize or restore Lumen", "#28C840", "#55D96B",
+             self._toggle_maximize),
+        ]:
+            control = QPushButton()
+            control.setFixedSize(13, 13)
+            control.setFlat(True)
+            control.setCursor(Qt.PointingHandCursor)
+            control.setToolTip(title)
+            control.setStyleSheet(
+                f"QPushButton {{ background: {color}; border: none; "
+                f"border-radius: 6px; }} "
+                f"QPushButton:hover {{ background: {hover}; }}"
+            )
+            control.clicked.connect(action)
+            traffic_row.addWidget(control)
+        header_row.addWidget(traffic_lights, 0, 2, Qt.AlignRight | Qt.AlignVCenter)
         v.addWidget(header)
 
         self.stack = FadeStack()
@@ -654,6 +757,8 @@ class LumenWindow(QMainWindow):
             "options": OptionsPage(self),
             "done": DonePage(self),
             "manage": ManagePage(self),
+            "security": SecurityPage(self),
+            "logs": LogsPage(self),
         }
         for pg in self.pages.values():
             self.stack.addWidget(pg)
@@ -668,6 +773,12 @@ class LumenWindow(QMainWindow):
 
         self.go("manage" if self.in_manage else "welcome")
 
+    def _toggle_maximize(self):
+        if self.isMaximized():
+            self.showNormal()
+        else:
+            self.showMaximized()
+
     # -- navigation
     def go(self, name: str):
         cur = self.stack.currentWidget()
@@ -681,7 +792,9 @@ class LumenWindow(QMainWindow):
             "face": ("FACE SETUP", False),
             "options": ("PREFERENCES", False),
             "done": ("SETUP COMPLETE", False),
-            "manage": ("FACE UNLOCK", False),
+            "manage": ("HOME", False),
+            "security": ("SECURITY", False),
+            "logs": ("DIAGNOSTICS", False),
         }
         status, active = island_states.get(name, ("LUMEN", False))
         self.island.set_status(status, active)
@@ -734,6 +847,16 @@ class LumenWindow(QMainWindow):
             self.go("password")
         elif target == "options":
             self.go("options")
+        elif target == "security":
+            self.go("security")
+        elif target == "logs":
+            self.go("logs")
+        elif target == "updates":
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+            QDesktopServices.openUrl(QUrl(
+                "https://github.com/harinivaas442/lumen/releases/latest"
+            ))
 
     def finish_setup(self):
         s = self.settings

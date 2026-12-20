@@ -442,6 +442,14 @@ public:
         *pcpsiOptionalStatusIcon = CPSI_NONE;
 
         EnterCriticalSection(&_cs);
+        // Re-check pause/enable markers immediately before credential serialization.
+        if (!IsLumenEnabledForSid(_sid)) {
+            WipeLocked();
+            LeaveCriticalSection(&_cs);
+            SetStatus(L"Face unlock is paused. Use your password.");
+            *pcpgsr = CPGSR_NO_CREDENTIAL_NOT_FINISHED;
+            return S_OK;
+        }
         if (!_ready) {
             bool scanning = _scanning;
             LeaveCriticalSection(&_cs);

@@ -6,7 +6,7 @@
 ;   assets\lumen.ico, assets\wizard.bmp, assets\wizard_small.bmp   (make_assets.py)
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.20"
+  #define MyAppVersion "1.21"
 #endif
 #define MyAppName "Lumen"
 #define ProviderGuid "{{4EAE7EC7-08EE-4F6E-A902-73D78898180D}"

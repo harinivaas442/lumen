@@ -22,8 +22,13 @@ original, Apple-inspired setup and enrollment UI. Project owner: **Harinivaas**
 - An original animated status capsule in the app window. It does not overlay or
   modify the Windows lock screen.
 - Local face detection and matching using OpenCV Zoo YuNet and SFace models.
-- A setup and management UI with **Light**, **Dark**, and **Slate** themes,
-  camera preview, retry settings, and recognition preferences.
+- A management UI with **Home**, **Test**, **Security & privacy**, **Settings**,
+  and **Diagnostics** views; Light, Dark, and Slate themes; camera preview,
+  retry settings, and recent scan logs.
+- A Glance-inspired circular enrollment ring, original green success animation,
+  and macOS-style traffic-light controls in the app window.
+- A link to the latest GitHub release. Updates are installed manually; silent
+  self-updating is disabled for unsigned builds.
 - A safety pause after two consecutive handled scan errors. This catches errors
   inside the face-scan service; it cannot detect or disable a crash in Windows'
   LogonUI process or in the native Credential Provider itself.
@@ -51,13 +56,17 @@ until a maintainer has deliberately published one.
 ## Important safety and privacy notes
 
 - A regular RGB webcam is not equivalent to Windows Hello's infrared camera.
-  Printed photos or video replays may fool face matching. Do not use this as a
-  security boundary on a shared or high-risk device.
+  The current engine uses YuNet face detection and SFace embeddings across
+  multiple frames. It does **not** yet implement WinFace's texture classifier,
+  3D parallax, or challenge-response anti-spoofing pipeline. Photos or replayed
+  video may fool face matching. Do not use this as a security boundary on a
+  shared or high-risk device.
 - The app asks for the Windows account password so the provider can submit it
-  after a match. It encrypts the saved value with the Windows machine key (so the
-  sign-in screen can read it before anyone has signed in) and restricts the file
-  to SYSTEM, administrators and your account. Software running with those rights
-  can still read it. Never share your password, face samples, or credential files.
+  after a match. It encrypts the saved value with Windows machine-scope DPAPI so
+  the sign-in scanner can read it before anyone has signed in. This is not a
+  TPM-sealed vault; SYSTEM and local administrators remain trusted. File ACL
+  hardening is best-effort in this build. Never share your password, face
+  samples, or credential files.
 - Windows only permits a Credential Provider to show a limited sign-in tile;
   Lumen cannot replace the lock screen with a custom full-screen design.
 - Lumen uses its own credential tile associated with the enrolled Windows
@@ -103,13 +112,18 @@ installer before use.
 
 ## Credits and license
 
-The project is maintained by **Harinivaas**. The initial source and continued
-implementation were created with AI coding assistance from **Claude** and
-**GitHub Copilot**; the repository owner is responsible for reviewing and
-publishing changes. Lumen is also conceptually inspired by the
-[WinFace](https://github.com/nyxri0f8/winface) community project and uses
-Windows' public Credential Provider interfaces independently; Lumen does not
-include WinFace code or assets and is not affiliated with it.
+The project is maintained by **Harinivaas**. Development has used AI
+coding assistance from **Claude**, **GitHub Copilot**, and **ChatGPT**; the
+repository owner is responsible for reviewing and publishing changes.
+
+Lumen's Windows sign-in integration is independently implemented using
+Microsoft's public Credential Provider interfaces. Its Windows sign-in
+architecture is informed by [WinFace](https://github.com/nyxri0f8/winface)
+by **nyxri0f8** (Apache License 2.0). Lumen's onboarding and enrollment visual
+direction is inspired by [Glance](https://github.com/jonnyoo/glance) by
+**Jonathan Zhou** (MIT License). Lumen does not include their source code,
+artwork, product names, or logos and is not affiliated with WinFace, Glance,
+Apple, or Microsoft.
 
 The included project code is licensed under the free, permissive **MIT
 License**; see [LICENSE](LICENSE). That license does not grant rights to Apple,
@@ -117,8 +131,9 @@ Glance, Microsoft, or third-party dependency/model material. OpenCV Zoo model
 licenses and software dependency licenses remain their respective owners'
 terms.
 
-> Build something thoughtful, share what you learn, and help make the next
-> person's experience safer and more welcoming.
+> Build something thoughtful, credit the people who inspired you, and share
+> what you learn. The best community projects leave the next person with
+> something safer, kinder, and better than they found.
 
 ## Quick pause shortcut
 

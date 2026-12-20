@@ -2,7 +2,7 @@ name: Build installer
 
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -70,13 +70,21 @@ jobs:
           $v = (Select-String -Path app/lumen/__init__.py -Pattern '__version__ = "(.+)"').Matches.Groups[1].Value
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$v" installer\lumen.iss
 
+      - name: Prepare installer and source ZIP
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path app/lumen/__init__.py -Pattern '__version__ = "(.+)"').Matches.Groups[1].Value
+          New-Item -ItemType Directory -Force release-package | Out-Null
+          Copy-Item installer\Output\*.exe release-package\
+          git archive --format=zip --output="release-package\Lumen-Source-$v.zip" HEAD
+
       - uses: actions/upload-artifact@v4
         with:
           name: Lumen-Setup
-          path: installer/Output/*.exe
+          path: release-package/*
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -91,5 +99,7 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
-          files: release/*.exe
+          tag_name: ${{ startsWith(github.ref, 'refs/heads/release/') && format('v{0}', replace(github.ref_name, 'release/', '')) || github.ref_name }}
+          target_commitish: ${{ github.sha }}
+          files: release/*
           body_path: .github/release-notes.md

@@ -445,3 +445,23 @@ def test_scan_once_refuses_when_paused(monkeypatch):
     monkeypatch.setattr(winapi, "write_stdout", lambda b: got.append(b))
     assert scanner.run_scan_once() == 0
     assert got and got[0].decode("utf-16-le").startswith("FAIL")
+
+def test_scan_stops_mid_scan_when_emergency_pause_is_pressed(monkeypatch):
+    from lumen import pause
+
+    Settings(enrolled=True, user_sid="S-1-5-21-1001",
+             auto_retries=0, scan_seconds=1.0).save()
+    store.save_credentials("PC", "user", "password")
+    store.save_gallery(np.stack([ME]))
+
+    checks = {"count": 0}
+
+    def pause_after_first_frame():
+        checks["count"] += 1
+        return checks["count"] >= 2
+
+    monkeypatch.setattr(pause, "is_paused", pause_after_first_frame)
+    service = agent.AuthService(engine=FakeEngine(), camera_factory=FakeCamera)
+    reply = service.handle_scan()
+    assert reply.startswith("FAIL\\nFace unlock is paused."), reply
+    assert checks["count"] >= 2
