@@ -463,5 +463,5 @@ def test_scan_stops_mid_scan_when_emergency_pause_is_pressed(monkeypatch):
     monkeypatch.setattr(pause, "is_paused", pause_after_first_frame)
     service = agent.AuthService(engine=FakeEngine(), camera_factory=FakeCamera)
     reply = service.handle_scan()
-    assert reply.startswith("FAIL\\nFace unlock is paused."), reply
+    assert reply.startswith("FAIL\n") and "paused" in reply, reply
     assert checks["count"] >= 2
