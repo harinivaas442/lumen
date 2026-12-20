@@ -77,7 +77,7 @@ until a maintainer has deliberately published one.
   Lumen's own scanner (`Lumen.exe --scan-once`), the same way WinFace-style tools
   work, so no background app is needed and it also works after a restart. If your
   webcam isn't ready yet at startup, wait a few seconds and tap **Try again**.
-- If the lock-screen scan reports a dark/blank webcam, test the camera in
+- Provider launch and scan diagnostics are written to `%ProgramData%\\Lumen\\provider.log`; scanner-side details are in `%ProgramData%\\Lumen\\data\\agent.log`. If the provider tile is missing, check the provider log for `no enabled user tile found` and confirm Lumen is enabled for that Windows account.\n- If the lock-screen scan reports a dark/blank webcam, test the camera in
   Lumen's setup, try another camera entry, check its physical shutter, and enable
   **Settings > Privacy & security > Camera > Let desktop apps access your camera**
   in Windows.
