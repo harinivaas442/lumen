@@ -428,7 +428,8 @@ class OptionsPage(Page):
         cl.addSpacing(10)
         cl.addWidget(label("Appearance", "rowtitle", center=False))
         self.appearance = Segmented(
-            [("light", "Light"), ("dark", "Dark"), ("slate", "Slate")], s.theme)
+            [("black", "Black"), ("white", "White"), ("dark", "Dark"),
+             ("light", "Light"), ("slate", "Slate")], s.theme)
         cl.addWidget(self.appearance)
         cl.addWidget(sep())
 
@@ -970,8 +971,6 @@ class LumenWindow(QMainWindow):
             "manage": ManagePage(self),
             "security": SecurityPage(self),
             "logs": LogsPage(self),
-            "credentials": CredentialsPage(self),
-            "customization": CustomizationPage(self),
             "credentials": CredentialsPage(self),
             "customization": CustomizationPage(self),
         }
