@@ -1,9 +1,6 @@
 ; Lumen Face Unlock - Inno Setup script
-; Build:  ISCC.exe /DMyAppVersion=1.20 installer\lumen.iss
-; Expects (relative to this file):
-;   ..\app\dist\Lumen\*                              (PyInstaller output)
-;   ..\provider\build\Release\LumenProvider.dll       (credential provider)
-;   assets\lumen.ico, assets\wizard.bmp, assets\wizard_small.bmp   (make_assets.py)
+; Build: ISCC.exe /DMyAppVersion=1.21 installer\lumen.iss
+; Expects the PyInstaller app, scanner, provider DLL and generated artwork.
 
 #ifndef MyAppVersion
   #define MyAppVersion "1.21"
@@ -36,7 +33,7 @@ RestartApplications=no
 
 [Messages]
 WelcomeLabel1=Welcome to Lumen
-WelcomeLabel2=Lumen lets you unlock your PC with your face, right on the Windows sign-in screen - including after a restart.%n%nAfter installing, a short setup will ask for your Windows password and scan your face.%n%nTip: create a System Restore point first, and keep your password handy.
+WelcomeLabel2=Lumen adds an experimental RGB webcam face sign-in option to the Windows sign-in screen.%n%nThis installer includes a short first-time guide. After installation, Lumen opens so you can verify your account, enroll your face and test recognition.%n%nKeep your Windows password available. Your normal Windows sign-in methods remain important.
 
 [Files]
 Source: "..\app\dist\Lumen\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
@@ -45,8 +42,6 @@ Source: "..\provider\build\Release\LumenProvider.dll"; DestDir: "{app}"; Flags: 
 
 [Dirs]
 ; Shared biometric/authentication data is ACL-restricted after files are installed.
-; Do not grant Users or Authenticated Users write access: the machine-DPAPI
-; credential blob must only be readable by SYSTEM, Administrators and this user.
 Name: "{commonappdata}\Lumen"
 Name: "{commonappdata}\Lumen\data"
 Name: "{commonappdata}\Lumen\users"
@@ -63,20 +58,60 @@ Name: "{autoprograms}\Lumen"; Filename: "{app}\Lumen.exe"
 Root: HKLM; Subkey: "SOFTWARE\Classes\CLSID\{#ProviderGuid}"; ValueType: string; ValueData: "Lumen Face Unlock"; Flags: uninsdeletekey
 Root: HKLM; Subkey: "SOFTWARE\Classes\CLSID\{#ProviderGuid}\InprocServer32"; ValueType: string; ValueData: "{app}\LumenProvider.dll"; Flags: uninsdeletekey
 Root: HKLM; Subkey: "SOFTWARE\Classes\CLSID\{#ProviderGuid}\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"
-; Tell Windows' sign-in UI to load it
 Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{#ProviderGuid}"; ValueType: string; ValueData: "Lumen Face Unlock"; Flags: uninsdeletekey
-; Lumen <= 1.19 started a background app at sign-in. It is no longer needed: the
-; lock screen now starts its own scanner. Remove the old auto-start entry.
+; Remove the obsolete background auto-start entry from older versions.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Lumen"; Flags: deletevalue
 
 [Run]
-Filename: "{app}\Lumen.exe"; Description: "Set up Face Unlock now"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\Lumen.exe"; Description: "Open Lumen and start first-time setup"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM Lumen.exe"; Flags: runhidden; RunOnceId: "KillLumen"
 
-
 [Code]
+var
+  LumenGuidePage: TWizardPage;
+
+procedure AddGuideText(const CaptionText: String; TopPos, TextHeight: Integer; IsHeading: Boolean);
+var
+  Item: TNewStaticText;
+begin
+  Item := TNewStaticText.Create(WizardForm);
+  Item.Parent := LumenGuidePage.Surface;
+  Item.Left := ScaleX(0);
+  Item.Top := ScaleY(TopPos);
+  Item.Width := LumenGuidePage.SurfaceWidth;
+  Item.Height := ScaleY(TextHeight);
+  Item.AutoSize := False;
+  Item.WordWrap := True;
+  Item.Caption := CaptionText;
+  if IsHeading then
+  begin
+    Item.Font.Style := [fsBold];
+    Item.Font.Size := 10;
+  end;
+end;
+
+procedure InitializeWizard;
+begin
+  LumenGuidePage := CreateCustomPage(
+    wpWelcome,
+    'Your first-time setup guide',
+    'A few quick checks will make your Lumen setup smoother.');
+
+  AddGuideText('1. Have your Windows account password ready', 8, 34, True);
+  AddGuideText('Lumen asks you to verify the password for the Windows account you are setting up. Do not continue if you do not know that password.', 32, 42, False);
+
+  AddGuideText('2. Connect and check your webcam', 82, 24, True);
+  AddGuideText('Use a working RGB webcam. Position it at eye level in a well-lit room. Lumen does not require an infrared camera.', 106, 42, False);
+
+  AddGuideText('3. Install, then complete the Lumen setup', 156, 24, True);
+  AddGuideText('After installation, leave “Open Lumen and start first-time setup” selected. Lumen will guide you through account verification, face enrollment and a recognition test.', 180, 48, False);
+
+  AddGuideText('4. Keep your normal Windows sign-in available', 236, 24, True);
+  AddGuideText('Lumen adds an experimental face sign-in option; it does not replace Windows Hello. Keep your PIN or password working. Test lock-screen sign-in in a virtual machine first, and create a restore point before changing sign-in settings.', 260, 56, False);
+end;
+
 function LockDownSharedData: Boolean;
 var
   DataRoot, UserName, UserDomain: String;
