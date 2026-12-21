@@ -77,43 +77,16 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM Lumen.exe"; Flags: runhidden
 
 
 [Code]
-function GetCurrentUserSid: String;
-var
-  TempPath, Output: String;
-  ResultCode, Delimiter1, Delimiter2: Integer;
-begin
-  Result := '';
-  TempPath := ExpandConstant('{tmp}\lumen-whoami.txt');
-  if Exec(ExpandConstant('{sys}\cmd.exe'),
-    '/C whoami /user /fo csv /nh > "' + TempPath + '"',
-    '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-  begin
-    if (ResultCode = 0) and LoadStringFromFile(TempPath, Output) then
-    begin
-      Delimiter1 := Pos('","', Output);
-      if Delimiter1 > 0 then
-      begin
-        Output := Copy(Output, Delimiter1 + 3, Length(Output));
-        Delimiter2 := Pos('","', Output);
-        if Delimiter2 > 0 then
-          Result := Copy(Output, 1, Delimiter2 - 1);
-      end;
-    end;
-  end;
-  if Pos('S-1-', Result) <> 1 then
-    Result := '';
-end;
-
 function LockDownSharedData: Boolean;
 var
-  DataRoot, UserSid: String;
+  DataRoot, UserName: String;
   ResultCode: Integer;
 begin
   Result := False;
-  UserSid := GetCurrentUserSid;
-  if UserSid = '' then
+  UserName := GetUserNameString;
+  if UserName = '' then
   begin
-    Log('Lumen security setup failed: could not determine installing user SID.');
+    Log('Lumen security setup failed: could not determine installing user account.');
     Exit;
   end;
 
@@ -122,7 +95,7 @@ begin
     '"' + DataRoot +
     '" /inheritance:r /remove:g *S-1-5-32-545 *S-1-5-11' +
     ' /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"' +
-    ' "*' + UserSid + ':(OI)(CI)M" /T /C',
+    ' "' + UserName + ':(OI)(CI)M" /T /C',
     '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
   begin
     Log('Lumen security setup failed: could not start icacls.');
