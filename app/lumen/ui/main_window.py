@@ -414,6 +414,105 @@ class FacePage(Page):
         self.ring.stop_pulse()
 
 
+
+
+# --------------------------------------------------------------- setup guide
+class SetupGuidePage(Page):
+    """Persistent, actionable checklist for first-time setup and recovery."""
+    def __init__(self, win):
+        super().__init__(win)
+        self.col.addWidget(label("Setup guide", "title", center=False))
+        self.col.addWidget(label(
+            "A clear path from first install to a tested sign-in. Return here whenever you need a refresher.",
+            "subtitle", center=False))
+        self.summary = label("", "caption", center=False)
+        self.col.addWidget(self.summary)
+        self.steps = []
+        definitions = [
+            ("account", "01", "Confirm your Windows account",
+             "Lumen uses the currently signed-in Windows account. Keep your existing PIN or password available."),
+            ("password", "02", "Protect your sign-in credential",
+             "Verify and save the Windows account password. This build uses Windows DPAPI, not a TPM-sealed vault."),
+            ("face", "03", "Enroll your face",
+             "Capture guided multi-pose samples with your RGB webcam. Enrollment does not retain the source camera frames."),
+            ("test", "04", "Run a recognition test",
+             "Check camera framing and confirm that your enrolled profile is recognized before lock-screen testing."),
+            ("lock", "05", "Test Windows sign-in in a VM",
+             "Lock the VM, select Lumen, test success and failure, then verify your normal PIN/password fallback."),
+        ]
+        for key, number, title, detail in definitions:
+            frame, layout = card()
+            layout.setContentsMargins(18, 14, 18, 14)
+            top = QHBoxLayout()
+            badge = QLabel(number)
+            badge.setObjectName("guideNumber")
+            badge.setFixedWidth(34)
+            name = QLabel(title)
+            name.setObjectName("rowtitle")
+            top.addWidget(badge)
+            top.addWidget(name, 1)
+            status = QLabel("NOT STARTED")
+            status.setObjectName("guideStatus")
+            top.addWidget(status)
+            layout.addLayout(top)
+            desc = QLabel(detail)
+            desc.setObjectName("rowdesc")
+            desc.setWordWrap(True)
+            layout.addWidget(desc)
+            action = QPushButton("Open")
+            action.setObjectName("tile")
+            action.setCursor(Qt.PointingHandCursor)
+            action.clicked.connect(lambda _=False, k=key: self._open_step(k))
+            layout.addWidget(action, 0, Qt.AlignRight)
+            self.col.addWidget(frame)
+            self.steps.append((key, status, action))
+        self.col.addWidget(label(
+            "Security note: Lumen is experimental. RGB face matching is not Windows Hello, "
+            "and this build does not include WinFace's anti-spoofing or TPM vault. "
+            "Keep your normal Windows sign-in methods enabled.",
+            "caption", center=False))
+
+    def on_show(self):
+        s = self.win.settings
+        enrolled = bool(s.enrolled and store.load_gallery() is not None)
+        creds = store.load_credentials() is not None
+        complete = 0
+        for key, status, action in self.steps:
+            done = (key == "password" and creds) or (key in ("face", "test") and enrolled)
+            status.setText("COMPLETE" if done else "NEEDS ATTENTION")
+            status.setProperty("state", "complete" if done else "pending")
+            status.style().unpolish(status)
+            status.style().polish(status)
+            complete += int(done)
+            action.setText({
+                "account": "Review account",
+                "password": "Review credential" if creds else "Set up credential",
+                "face": "Improve face model" if enrolled else "Start enrollment",
+                "test": "Run test",
+                "lock": "View VM test steps",
+            }[key])
+        self.summary.setText(
+            f"{complete} of 5 setup checks recorded. The Windows lock-screen test must be completed manually in a disposable VM.")
+
+    def _open_step(self, key):
+        if key == "account":
+            self.win.go("credentials")
+        elif key == "password":
+            self.win.go("credentials")
+        elif key == "face":
+            self.win.manage_action("rescan")
+        elif key == "test":
+            self.win._open_face("test")
+        elif key == "lock":
+            QMessageBox.information(
+                self, "Windows VM test",
+                "1. Take a VM snapshot and confirm you can sign in with your Windows password.\\n"
+                "2. Press Win + L and choose Lumen under Sign-in options.\\n"
+                "3. Test a successful face match, then a failed match.\\n"
+                "4. Confirm PIN/password sign-in still works, then restart and repeat.\\n"
+                "5. If sign-in becomes unreliable, restore the VM snapshot or use Windows recovery to disable Lumen.")
+
+
 # ----------------------------------------------------------------- options
 class OptionsPage(Page):
     def __init__(self, win):
@@ -961,11 +1060,11 @@ class LumenWindow(QMainWindow):
         self.nav_sections = []
         self.nav_buttons = {}
         self.nav_icons = {
-            "home": "⌂", "test": "◎", "security": "◈", "settings": "⚙",
+            "home": "⌂", "guide": "✓", "test": "◎", "security": "◈", "settings": "⚙",
             "logs": "≡", "credentials": "▣", "customization": "✦",
         }
         nav_groups = [
-            ("WORKSPACE", [("home", "Home"), ("test", "Test"),
+            ("WORKSPACE", [("home", "Home"), ("guide", "Setup guide"), ("test", "Test"),
                            ("security", "Security"), ("settings", "Settings"),
                            ("logs", "Logs")]),
             ("ACCOUNT", [("credentials", "Credentials")]),
@@ -1031,6 +1130,7 @@ class LumenWindow(QMainWindow):
             "options": OptionsPage(self),
             "done": DonePage(self),
             "manage": ManagePage(self),
+            "guide": SetupGuidePage(self),
             "security": SecurityPage(self),
             "logs": LogsPage(self),
             "credentials": CredentialsPage(self),
@@ -1073,6 +1173,8 @@ class LumenWindow(QMainWindow):
     def _navigate(self, target: str):
         if target == "home":
             self.go("manage")
+        elif target == "guide":
+            self.go("guide")
         elif target == "test":
             self._open_face("test")
         elif target == "security":
@@ -1097,11 +1199,11 @@ class LumenWindow(QMainWindow):
             "welcome": "Welcome", "password": "Credentials", "face": "Face enrollment",
             "options": "Settings", "done": "Setup complete", "manage": "Home",
             "security": "Security", "logs": "Logs", "credentials": "Credentials",
-            "customization": "Customization",
+            "customization": "Customization", "guide": "Setup guide",
         }
         self.page_title.setText(page_titles.get(name, "Lumen"))
         selected = {
-            "manage": "home", "security": "security", "options": "settings",
+            "manage": "home", "guide": "guide", "security": "security", "options": "settings",
             "logs": "logs", "credentials": "credentials",
             "customization": "customization",
         }.get(name)
@@ -1116,6 +1218,7 @@ class LumenWindow(QMainWindow):
             "options": ("PREFERENCES", False),
             "done": ("SETUP COMPLETE", False),
             "manage": ("HOME", False),
+            "guide": ("SETUP GUIDE", False),
             "security": ("SECURITY", False),
             "logs": ("DIAGNOSTICS", False),
             "credentials": ("CREDENTIALS", False),
