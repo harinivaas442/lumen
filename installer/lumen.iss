@@ -79,11 +79,14 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM Lumen.exe"; Flags: runhidden
 [Code]
 function LockDownSharedData: Boolean;
 var
-  DataRoot, UserName: String;
+  DataRoot, UserName, UserDomain: String;
   ResultCode: Integer;
 begin
   Result := False;
   UserName := GetUserNameString;
+  UserDomain := GetEnv('USERDOMAIN');
+  if UserDomain <> '' then
+    UserName := UserDomain + '\\' + UserName;
   if UserName = '' then
   begin
     Log('Lumen security setup failed: could not determine installing user account.');
