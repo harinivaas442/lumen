@@ -44,11 +44,13 @@ Source: "..\app\dist\LumenScanner\*"; DestDir: "{app}\scanner"; Flags: recursesu
 Source: "..\provider\build\Release\LumenProvider.dll"; DestDir: "{app}"; Flags: ignoreversion restartreplace uninsrestartdelete
 
 [Dirs]
-; Shared data: the lock-screen scanner (SYSTEM) and the Lumen app (you) both use these.
-Name: "{commonappdata}\Lumen"; Permissions: users-modify
-Name: "{commonappdata}\Lumen\data"; Permissions: users-modify
-Name: "{commonappdata}\Lumen\users"; Permissions: users-modify
-Name: "{commonappdata}\Lumen\guard"; Permissions: users-modify
+; Shared biometric/authentication data is ACL-restricted after files are installed.
+; Do not grant Users or Authenticated Users write access: the machine-DPAPI
+; credential blob must only be readable by SYSTEM, Administrators and this user.
+Name: "{commonappdata}\Lumen"
+Name: "{commonappdata}\Lumen\data"
+Name: "{commonappdata}\Lumen\users"
+Name: "{commonappdata}\Lumen\guard"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{commonappdata}\Lumen"
@@ -72,3 +74,64 @@ Filename: "{app}\Lumen.exe"; Description: "Set up Face Unlock now"; Flags: nowai
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM Lumen.exe"; Flags: runhidden; RunOnceId: "KillLumen"
+
+
+[Code]
+function LockDownSharedData: Boolean;
+var
+  DataRoot, UserName, UserDomain: String;
+  ResultCode: Integer;
+begin
+  Result := False;
+  UserName := GetUserNameString;
+  UserDomain := GetEnv('USERDOMAIN');
+  if UserDomain <> '' then
+    UserName := UserDomain + '\' + UserName;
+  if UserName = '' then
+  begin
+    Log('Lumen security setup failed: could not determine installing user account.');
+    Exit;
+  end;
+
+  DataRoot := ExpandConstant('{commonappdata}\Lumen');
+  if not Exec(ExpandConstant('{sys}\icacls.exe'),
+    '"' + DataRoot +
+    '" /inheritance:r /remove:g *S-1-5-32-545 *S-1-5-11' +
+    ' /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"' +
+    ' "' + UserName + ':(OI)(CI)M" /T /C',
+    '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  begin
+    Log('Lumen security setup failed: could not start icacls.');
+    Exit;
+  end;
+
+  if ResultCode <> 0 then
+  begin
+    Log(Format('Lumen security setup failed: icacls exit code %d.', [ResultCode]));
+    Exit;
+  end;
+
+  Result := True;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  DataRoot: String;
+begin
+  if CurStep = ssInstall then
+  begin
+    DataRoot := ExpandConstant('{commonappdata}\Lumen');
+    if not ForceDirectories(DataRoot + '\data') or
+       not ForceDirectories(DataRoot + '\users') or
+       not ForceDirectories(DataRoot + '\guard') then
+      RaiseException(
+        'Lumen could not create its shared sign-in data folders. ' +
+        'Setup has been stopped before registering the sign-in provider.');
+
+    if not LockDownSharedData then
+      RaiseException(
+        'Lumen could not secure its shared sign-in data folder. ' +
+        'Setup has been stopped before registering the sign-in provider. ' +
+        'Run the installer again as an administrator.');
+  end;
+end;
