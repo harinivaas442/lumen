@@ -41,6 +41,22 @@ static const DWORD kScanTimeoutMs = 120000;   // hard stop for the scanner proce
 static LONG g_cRef = 0;          // object + running-thread count (DllCanUnloadNow)
 static HINSTANCE g_hInst = nullptr;
 
+// Minimal SYSTEM-context diagnostics. Never write passwords, embeddings, or camera frames.
+static void LogProvider(const std::wstring& message) {
+    wchar_t pd[MAX_PATH] = L"";
+    DWORD n = GetEnvironmentVariableW(L"ProgramData", pd, MAX_PATH);
+    std::wstring base = (n > 0 && n < MAX_PATH) ? pd : L"C:\\ProgramData";
+    std::wstring path = base + L"\\Lumen\\provider.log";
+    HANDLE h = CreateFileW(path.c_str(), FILE_APPEND_DATA,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return;
+    std::wstring line = message + L"\\r\\n";
+    DWORD written = 0;
+    WriteFile(h, line.data(), (DWORD)(line.size() * sizeof(wchar_t)), &written, nullptr);
+    CloseHandle(h);
+}
+
 // ---------------------------------------------------------------- fields
 enum LUMEN_FIELD {
     LF_TILE_IMAGE = 0,
@@ -103,7 +119,7 @@ static std::wstring HelperPath() {
     std::wstring s(p, n);
     size_t k = s.find_last_of(L'\\');
     if (k == std::wstring::npos) return L"";
-    return s.substr(0, k) + L"\\Lumen.exe";
+    return s.substr(0, k) + L"\\scanner\\LumenScanner.exe";
 }
 
 // 0 = got a reply in `out`, 1 = couldn't start the scanner, 2 = it took too long.
@@ -114,7 +130,10 @@ static int RunScanner(std::wstring& out) {
 
     SECURITY_ATTRIBUTES sa = {sizeof(sa), nullptr, TRUE};
     HANDLE rd = nullptr, wr = nullptr;
-    if (!CreatePipe(&rd, &wr, &sa, 0)) return 1;
+    if (!CreatePipe(&rd, &wr, &sa, 0)) {
+        LogProvider(L"scanner: CreatePipe failed (" + std::to_wstring(GetLastError()) + L")");
+        return 1;
+    }
     SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
     HANDLE nul = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE,
                              FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
@@ -127,7 +146,7 @@ static int RunScanner(std::wstring& out) {
     si.hStdOutput = wr;
     si.hStdError = nul;
 
-    std::wstring cmd = L"\"" + exe + L"\" --scan-once";
+    std::wstring cmd = L"\"" + exe + L"\"";
     std::vector<wchar_t> cl(cmd.begin(), cmd.end());
     cl.push_back(0);
     PROCESS_INFORMATION pi = {};
@@ -135,7 +154,12 @@ static int RunScanner(std::wstring& out) {
                                   CREATE_NO_WINDOW, nullptr, dir.c_str(), &si, &pi);
     CloseHandle(wr);
     if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
-    if (!started) { CloseHandle(rd); return 1; }
+    if (!started) {
+        LogProvider(L"scanner: CreateProcess failed (" + std::to_wstring(GetLastError()) + L")");
+        CloseHandle(rd);
+        return 1;
+    }
+    LogProvider(L"scanner: process started");
 
     std::string raw;
     const DWORD t0 = GetTickCount();
@@ -169,6 +193,10 @@ static int RunScanner(std::wstring& out) {
             break;
         }
     }
+    DWORD exitCode = 0xFFFFFFFF;
+    GetExitCodeProcess(pi.hProcess, &exitCode);
+    LogProvider(L"scanner: exit=" + std::to_wstring(exitCode) +
+                L", stdout_bytes=" + std::to_wstring(raw.size()));
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     CloseHandle(rd);
@@ -176,7 +204,10 @@ static int RunScanner(std::wstring& out) {
     if (rc == 0) {
         if (raw.size() >= 2)
             out.assign(reinterpret_cast<const wchar_t*>(raw.data()), raw.size() / 2);
-        if (out.empty()) rc = 1;
+        if (out.empty()) {
+            LogProvider(L"scanner: process returned no stdout");
+            rc = 1;
+        }
     }
     SecureZeroMemory(&raw[0], raw.size());
     return rc;
@@ -372,8 +403,8 @@ public:
         _events = pcpce;
         if (_events) _events->AddRef();
         LeaveCriticalSection(&_cs);
-        // Like WinFace: start looking for the face as soon as the sign-in
-        // page shows the tile, not only after it is clicked.
+        // Start scanning as soon as LogonUI advises this credential.
+        LogProvider(L"credential: Advise received");
         if (!IsReady()) StartScan();
         return S_OK;
     }
@@ -519,6 +550,7 @@ public:
         std::wstring status = _status;
         bool ok = _ready;
         LeaveCriticalSection(&_cs);
+        LogProvider(ok ? L"credential: face scan matched" : L"credential: face scan did not match");
 
         if (ev) {
             ev->SetFieldString(this, LF_STATUS, status.c_str());
@@ -573,6 +605,7 @@ void LumenCredential::StartScan() {
     if (_scanning) { LeaveCriticalSection(&_cs); return; }
     _scanning = true;
     _status = L"Looking for you...";
+    LogProvider(L"credential: scan worker starting");
     ICredentialProviderCredentialEvents* ev = _events;
     if (ev) ev->AddRef();
     LeaveCriticalSection(&_cs);
@@ -661,6 +694,7 @@ public:
         DWORD count = 0;
         HRESULT hr = users->GetCount(&count);
         if (FAILED(hr)) return hr;
+        LogProvider(L"provider: SetUserArray count=" + std::to_wstring(count));
         for (DWORD i = 0; i < count && !_cred; ++i) {
             ICredentialProviderUser* user = nullptr;
             if (FAILED(users->GetAt(i, &user)) || !user) continue;
@@ -673,6 +707,7 @@ public:
             user->Release();
         }
         if (_cred && _events) _cred->SetProviderEvents(_events, _adviseCtx);
+        LogProvider(_cred ? L"provider: enabled user tile created" : L"provider: no enabled user tile found");
         return S_OK;
     }
     IFACEMETHODIMP Advise(ICredentialProviderEvents* pcpe, UINT_PTR upAdviseContext) {

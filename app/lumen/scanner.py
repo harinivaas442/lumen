@@ -2,7 +2,7 @@
 
 The lock-screen module (inside LogonUI, running as SYSTEM) starts
 
-    Lumen.exe --scan-once
+    scanner\\LumenScanner.exe
 
 with its stdout connected to a pipe. This process opens the webcam, looks for the
 owner and prints ONE reply (UTF-16LE text) to stdout:
