@@ -707,7 +707,7 @@ class CredentialsPage(Page):
         self.col.addWidget(delete)
         self.col.addWidget(label(
             "Deleting the profile disables Lumen sign-in and removes the local face template and saved credential. "
-            "password requires updating the local credential here.",
+            "Use Update Windows password after changing your Windows account password.",
             "caption", center=False))
 
     def on_show(self):
