@@ -62,7 +62,7 @@ def models_dir() -> Path:
 
 @dataclass
 class Settings:
-    theme: str = "light"             # light | dark | slate
+    theme: str = "dark"              # light | dark | slate
     strictness: str = "balanced"      # relaxed | balanced | strict
     scan_seconds: float = 10.0        # how long one scan keeps looking
     auto_retries: int = 2             # extra scans before the tile gives up
@@ -93,7 +93,7 @@ class Settings:
         except (OSError, ValueError):
             pass
         if not isinstance(s.theme, str) or s.theme not in {"black", "white", "light", "dark", "slate"}:
-            s.theme = "light"
+            s.theme = "dark"
         if not isinstance(s.strictness, str) or s.strictness not in STRICTNESS:
             s.strictness = "balanced"
         if type(s.auto_retries) is not int:
