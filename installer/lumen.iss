@@ -1,5 +1,5 @@
 ; Lumen Face Unlock - Inno Setup script
-; Build: ISCC.exe /DMyAppVersion=1.21 installer\\lumen.iss
+; Build: ISCC.exe /DMyAppVersion=1.21 installer\lumen.iss
 ; Expects the PyInstaller app, scanner, provider DLL and generated artwork.
 
 #ifndef MyAppVersion
@@ -13,7 +13,7 @@ AppId={{B6D3A0C2-2F0E-4D6B-9C1A-5A5D8E2F7A11}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher=Lumen
-DefaultDirName={autopf}\\Lumen
+DefaultDirName={autopf}\Lumen
 DefaultGroupName=Lumen
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
@@ -24,10 +24,10 @@ OutputBaseFilename=Lumen-Setup-{#MyAppVersion}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-WizardImageFile=assets\\wizard.bmp
-WizardSmallImageFile=assets\\wizard_small.bmp
-SetupIconFile=assets\\lumen.ico
-UninstallDisplayIcon={app}\\Lumen.exe
+WizardImageFile=assets\wizard.bmp
+WizardSmallImageFile=assets\wizard_small.bmp
+SetupIconFile=assets\lumen.ico
+UninstallDisplayIcon={app}\Lumen.exe
 CloseApplications=force
 RestartApplications=no
 
@@ -36,37 +36,37 @@ WelcomeLabel1=Welcome to Lumen
 WelcomeLabel2=Lumen adds an experimental RGB webcam face sign-in option to the Windows sign-in screen.%n%nThis installer includes a short first-time guide. After installation, Lumen opens so you can verify your account, enroll your face and test recognition.%n%nKeep your Windows password available. Your normal Windows sign-in methods remain important.
 
 [Files]
-Source: "..\\app\\dist\\Lumen\\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
-Source: "..\\app\\dist\\LumenScanner\\*"; DestDir: "{app}\\scanner"; Flags: recursesubdirs createallsubdirs ignoreversion
-Source: "..\\provider\\build\\Release\\LumenProvider.dll"; DestDir: "{app}"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "..\app\dist\Lumen\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "..\app\dist\LumenScanner\*"; DestDir: "{app}\scanner"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "..\provider\build\Release\LumenProvider.dll"; DestDir: "{app}"; Flags: ignoreversion restartreplace uninsrestartdelete
 
 [Dirs]
 ; Shared biometric/authentication data is ACL-restricted after files are installed.
-Name: "{commonappdata}\\Lumen"
-Name: "{commonappdata}\\Lumen\\data"
-Name: "{commonappdata}\\Lumen\\users"
-Name: "{commonappdata}\\Lumen\\guard"
+Name: "{commonappdata}\Lumen"
+Name: "{commonappdata}\Lumen\data"
+Name: "{commonappdata}\Lumen\users"
+Name: "{commonappdata}\Lumen\guard"
 
 [UninstallDelete]
-Type: filesandordirs; Name: "{commonappdata}\\Lumen"
+Type: filesandordirs; Name: "{commonappdata}\Lumen"
 
 [Icons]
-Name: "{autoprograms}\\Lumen"; Filename: "{app}\\Lumen.exe"
+Name: "{autoprograms}\Lumen"; Filename: "{app}\Lumen.exe"
 
 [Registry]
 ; COM registration of the credential provider (64-bit view)
-Root: HKLM; Subkey: "SOFTWARE\\Classes\\CLSID\\{#ProviderGuid}"; ValueType: string; ValueData: "Lumen Face Unlock"; Flags: uninsdeletekey
-Root: HKLM; Subkey: "SOFTWARE\\Classes\\CLSID\\{#ProviderGuid}\\InprocServer32"; ValueType: string; ValueData: "{app}\\LumenProvider.dll"; Flags: uninsdeletekey
-Root: HKLM; Subkey: "SOFTWARE\\Classes\\CLSID\\{#ProviderGuid}\\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"
-Root: HKLM; Subkey: "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Authentication\\Credential Providers\\{#ProviderGuid}"; ValueType: string; ValueData: "Lumen Face Unlock"; Flags: uninsdeletekey
+Root: HKLM; Subkey: "SOFTWARE\Classes\CLSID\{#ProviderGuid}"; ValueType: string; ValueData: "Lumen Face Unlock"; Flags: uninsdeletekey
+Root: HKLM; Subkey: "SOFTWARE\Classes\CLSID\{#ProviderGuid}\InprocServer32"; ValueType: string; ValueData: "{app}\LumenProvider.dll"; Flags: uninsdeletekey
+Root: HKLM; Subkey: "SOFTWARE\Classes\CLSID\{#ProviderGuid}\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"
+Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{#ProviderGuid}"; ValueType: string; ValueData: "Lumen Face Unlock"; Flags: uninsdeletekey
 ; Remove the obsolete background auto-start entry from older versions.
-Root: HKCU; Subkey: "Software\\Microsoft\\Windows\\CurrentVersion\\Run"; ValueType: none; ValueName: "Lumen"; Flags: deletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Lumen"; Flags: deletevalue
 
 [Run]
-Filename: "{app}\\Lumen.exe"; Description: "Open Lumen and start first-time setup"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\Lumen.exe"; Description: "Open Lumen and start first-time setup"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
-Filename: "{sys}\\taskkill.exe"; Parameters: "/F /IM Lumen.exe"; Flags: runhidden; RunOnceId: "KillLumen"
+Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM Lumen.exe"; Flags: runhidden; RunOnceId: "KillLumen"
 
 [Code]
 var
@@ -121,15 +121,15 @@ begin
   UserName := GetUserNameString;
   UserDomain := GetEnv('USERDOMAIN');
   if UserDomain <> '' then
-    UserName := UserDomain + '\\' + UserName;
+    UserName := UserDomain + '\' + UserName;
   if UserName = '' then
   begin
     Log('Lumen security setup failed: could not determine installing user account.');
     Exit;
   end;
 
-  DataRoot := ExpandConstant('{commonappdata}\\Lumen');
-  if not Exec(ExpandConstant('{sys}\\icacls.exe'),
+  DataRoot := ExpandConstant('{commonappdata}\Lumen');
+  if not Exec(ExpandConstant('{sys}\icacls.exe'),
     '"' + DataRoot +
     '" /inheritance:r /remove:g *S-1-5-32-545 *S-1-5-11' +
     ' /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"' +
@@ -155,10 +155,10 @@ var
 begin
   if CurStep = ssInstall then
   begin
-    DataRoot := ExpandConstant('{commonappdata}\\Lumen');
-    if not ForceDirectories(DataRoot + '\\data') or
-       not ForceDirectories(DataRoot + '\\users') or
-       not ForceDirectories(DataRoot + '\\guard') then
+    DataRoot := ExpandConstant('{commonappdata}\Lumen');
+    if not ForceDirectories(DataRoot + '\data') or
+       not ForceDirectories(DataRoot + '\users') or
+       not ForceDirectories(DataRoot + '\guard') then
       RaiseException(
         'Lumen could not create its shared sign-in data folders. ' +
         'Setup has been stopped before registering the sign-in provider.');
