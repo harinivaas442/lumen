@@ -11,7 +11,7 @@ from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QHBoxLayout, QLabel,
                                QGridLayout, QLineEdit, QMainWindow, QPushButton,
                                QSizePolicy, QSpacerItem, QVBoxLayout, QWidget,
-                               QPlainTextEdit, QScrollArea, QFileDialog)
+                               QPlainTextEdit, QScrollArea, QFileDialog, QMessageBox)
 
 from .. import guard, pause, store, winapi
 from ..config import Settings
@@ -459,6 +459,34 @@ class OptionsPage(Page):
         cl.addWidget(w)
         cl.addWidget(sep())
 
+        # scan duration
+        row = QHBoxLayout()
+        v = QVBoxLayout()
+        v.setSpacing(1)
+        v.addWidget(label("Recognition timeout", "rowtitle", center=False))
+        v.addWidget(label("Seconds to look for your face in each attempt.", "rowdesc", center=False))
+        row.addLayout(v, 1)
+        self.scan_seconds = Stepper(int(round(s.scan_seconds)), 1, 30)
+        row.addWidget(self.scan_seconds)
+        w = QWidget(); w.setLayout(row)
+        row.setContentsMargins(0, 10, 0, 10)
+        cl.addWidget(w)
+        cl.addWidget(sep())
+
+        # camera index
+        row = QHBoxLayout()
+        v = QVBoxLayout()
+        v.setSpacing(1)
+        v.addWidget(label("Webcam device index", "rowtitle", center=False))
+        v.addWidget(label("Use 0 for the default webcam; change this if you have multiple cameras.", "rowdesc", center=False))
+        row.addLayout(v, 1)
+        self.camera_index = Stepper(s.camera_index, 0, 9)
+        row.addWidget(self.camera_index)
+        w = QWidget(); w.setLayout(row)
+        row.setContentsMargins(0, 10, 0, 10)
+        cl.addWidget(w)
+        cl.addWidget(sep())
+
         self.learn = self._toggle_row(cl, "Keep learning my face",
                                       "Adapts to glasses, haircuts and lighting.",
                                       s.auto_learn)
@@ -487,6 +515,8 @@ class OptionsPage(Page):
         self.appearance.set_value(s.theme)
         self.seg.set_value(s.strictness)
         self.retries.setValue(s.auto_retries)
+        self.scan_seconds.setValue(int(round(s.scan_seconds)))
+        self.camera_index.setValue(s.camera_index)
         self.learn.setChecked(s.auto_learn)
         self.btn.setText("Continue" if not self.win.in_manage else "Save")
 
@@ -495,6 +525,8 @@ class OptionsPage(Page):
         s.theme = self.appearance.value() or "light"
         s.strictness = self.seg.value() or "balanced"
         s.auto_retries = self.retries.value()
+        s.scan_seconds = float(self.scan_seconds.value())
+        s.camera_index = self.camera_index.value()
         s.auto_learn = self.learn.isChecked()
         s.save()
         app = QApplication.instance()
@@ -669,8 +701,12 @@ class CredentialsPage(Page):
         update = primary("Update Windows password")
         update.clicked.connect(lambda: win.manage_action("password"))
         self.col.addWidget(update)
+        delete = QPushButton("Delete face profile")
+        delete.setObjectName("tile")
+        delete.clicked.connect(self.delete_profile)
+        self.col.addWidget(delete)
         self.col.addWidget(label(
-            "Lumen never displays the saved password. Changing your Windows "
+            "Deleting the profile disables Lumen sign-in and removes the local face template and saved credential. "
             "password requires updating the local credential here.",
             "caption", center=False))
 
@@ -680,6 +716,31 @@ class CredentialsPage(Page):
         self.vault_detail.setText(
             "Protected locally with Windows DPAPI. SYSTEM and local administrators are trusted."
             if saved else "Enter your Windows password to finish setting up face sign-in.")
+
+    def delete_profile(self):
+        answer = QMessageBox.question(
+            self, "Delete Lumen face profile",
+            "This removes your saved face template and Lumen's local Windows credential. "
+            "Your Windows PIN and password remain available. Continue?",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if answer != QMessageBox.Yes:
+            return
+        try:
+            if winapi.IS_WIN:
+                winapi.set_credential_provider_enabled(False)
+            store.delete_gallery()
+            store.delete_credentials()
+            self.win.settings.enrolled = False
+            self.win.settings.user_sid = ""
+            self.win.settings.auto_disabled = False
+            self.win.settings.consecutive_scan_errors = 0
+            self.win.settings.save()
+            self.win.in_manage = False
+            self.win.go("manage")
+        except Exception as e:
+            QMessageBox.warning(
+                self, "Couldn't delete profile",
+                f"Lumen couldn't finish deleting the profile: {e}")
 
 
 # ------------------------------------------------------------ customization
