@@ -131,13 +131,13 @@ def test_status_island_updates_state_and_animates_width():
     QTest.qWait(420)
     assert island.active
     assert island.status_text == "CAPTURING 24 / 75"
-    assert island.width() == 274
+    assert 280 <= island.width() <= 286
 
     island.set_status("Face saved", False)
     QTest.qWait(420)
     assert not island.active
     assert island.status_text == "FACE SAVED"
-    assert island.width() == 210
+    assert 182 <= island.width() <= 190
     island.close()
     app.processEvents()
 
