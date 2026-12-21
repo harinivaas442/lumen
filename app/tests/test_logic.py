@@ -310,13 +310,18 @@ def test_not_enrolled():
 
 def test_settings_validate_theme_and_safety_values():
     Settings(theme="neon", auto_retries=99, consecutive_scan_errors=9,
-             auto_disabled="yes", user_sid="invalid").save()
+             auto_disabled="yes", user_sid="invalid", camera_index=99,
+             scan_seconds=99).save()
     loaded = Settings.load()
     assert loaded.theme == "light"
     assert loaded.auto_retries == 5
     assert loaded.consecutive_scan_errors == 2
     assert loaded.auto_disabled is False
     assert loaded.user_sid == ""
+    assert loaded.camera_index == 9
+    assert loaded.scan_seconds == 30.0
+    Settings(camera_index="bad").save()
+    assert Settings.load().camera_index == 0
     Settings(theme="slate").save()
     assert Settings.load().theme == "slate"
 
