@@ -112,13 +112,23 @@ begin
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  DataRoot: String;
 begin
-  if CurStep = ssPostInstall then
+  if CurStep = ssInstall then
   begin
+    DataRoot := ExpandConstant('{commonappdata}\Lumen');
+    if not ForceDirectories(DataRoot + '\data') or
+       not ForceDirectories(DataRoot + '\users') or
+       not ForceDirectories(DataRoot + '\guard') then
+      RaiseException(
+        'Lumen could not create its shared sign-in data folders. ' +
+        'Setup has been stopped before registering the sign-in provider.');
+
     if not LockDownSharedData then
       RaiseException(
         'Lumen could not secure its shared sign-in data folder. ' +
-        'Setup has been stopped to avoid exposing your saved Windows credential. ' +
+        'Setup has been stopped before registering the sign-in provider. ' +
         'Run the installer again as an administrator.');
   end;
 end;
