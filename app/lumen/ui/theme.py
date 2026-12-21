@@ -4,6 +4,22 @@ from __future__ import annotations
 from PySide6.QtGui import QFont, QFontDatabase
 
 PALETTES = {
+    "black": {
+        "BG": "#000000", "CARD": "#0D0D0F", "TEXT": "#F5F5F7",
+        "SUBTLE": "#A1A1A6", "LINE": "#2C2C2E", "BLUE": "#0A84FF",
+        "BLUE_HOVER": "#409CFF", "BLUE_PRESSED": "#006EDB",
+        "GREEN": "#30D158", "RED": "#FF453A", "DARK": "#0D0D0F",
+        "CONTROL": "#1C1C1E", "SEGMENT": "#1C1C1E", "TICK": "#3A3A3C",
+        "DISABLED": "#31577E", "DISABLED_TEXT": "#A1A1A6",
+    },
+    "white": {
+        "BG": "#FFFFFF", "CARD": "#FAFAFC", "TEXT": "#1D1D1F",
+        "SUBTLE": "#6E6E73", "LINE": "#D2D2D7", "BLUE": "#0071E3",
+        "BLUE_HOVER": "#0077ED", "BLUE_PRESSED": "#006EDB",
+        "GREEN": "#248A3D", "RED": "#D70015", "DARK": "#FFFFFF",
+        "CONTROL": "#F2F2F7", "SEGMENT": "#E9E9EE", "TICK": "#D8D8DE",
+        "DISABLED": "#A9CBF2", "DISABLED_TEXT": "#EAF2FC",
+    },
     "light": {
         "BG": "#F5F5F7", "CARD": "#FFFFFF", "TEXT": "#1D1D1F",
         "SUBTLE": "#6E6E73", "LINE": "#D2D2D7", "BLUE": "#0071E3",
@@ -108,6 +124,66 @@ def qss(family: str, mode: str = "light") -> str:
 
     QFrame#card {{ background: {p["CARD"]}; border-radius: 18px;
                    border: 1px solid {p["LINE"]}; }}
+    QFrame#sidebar {{
+        background: {p["CARD"]}; border-right: 1px solid {p["LINE"]};
+    }}
+    QWidget#appHeader {{ background: {p["BG"]}; }}
+    QLabel#pageHeaderTitle {{ font-size: 17px; font-weight: 650; }}
+    QLabel#navSection {{
+        color: {p["SUBTLE"]}; font-size: 10px; font-weight: 700;
+        letter-spacing: 1px;
+    }}
+    QLabel#sidebarState {{
+        color: {p["SUBTLE"]}; font-size: 10px; font-weight: 600;
+        letter-spacing: 0.5px;
+    }}
+    QPushButton#navItem {{
+        background: transparent; border: none; border-radius: 11px;
+        text-align: left; padding: 0 12px; min-height: 42px;
+        font-size: 14px; font-weight: 500;
+    }}
+    QPushButton#navItem:hover {{ background: {p["CONTROL"]}; }}
+    QPushButton#navItem:checked {{
+        background: {p["CONTROL"]}; color: {p["BLUE"]}; font-weight: 650;
+    }}
+    QPushButton#sidebarToggle, QPushButton#headerToggle {{
+        background: {p["CONTROL"]}; border: 1px solid {p["LINE"]};
+        border-radius: 10px; padding: 7px 10px; font-size: 13px;
+    }}
+    QPushButton#sidebarToggle:hover, QPushButton#headerToggle:hover {{
+        border-color: {p["BLUE"]};
+    }}
+    QScrollArea#pageScroll {{ background: transparent; border: none; }}
+    QFrame#sidebar {{
+        background: {p["CARD"]}; border-right: 1px solid {p["LINE"]};
+    }}
+    QWidget#appHeader {{ background: {p["BG"]}; }}
+    QLabel#pageHeaderTitle {{ font-size: 17px; font-weight: 650; }}
+    QLabel#navSection {{
+        color: {p["SUBTLE"]}; font-size: 10px; font-weight: 700;
+        letter-spacing: 1px;
+    }}
+    QLabel#sidebarState {{
+        color: {p["SUBTLE"]}; font-size: 10px; font-weight: 600;
+        letter-spacing: 0.5px;
+    }}
+    QPushButton#navItem {{
+        background: transparent; border: none; border-radius: 11px;
+        text-align: left; padding: 0 12px; min-height: 42px;
+        font-size: 14px; font-weight: 500;
+    }}
+    QPushButton#navItem:hover {{ background: {p["CONTROL"]}; }}
+    QPushButton#navItem:checked {{
+        background: {p["CONTROL"]}; color: {p["BLUE"]}; font-weight: 650;
+    }}
+    QPushButton#sidebarToggle, QPushButton#headerToggle {{
+        background: {p["CONTROL"]}; border: 1px solid {p["LINE"]};
+        border-radius: 10px; padding: 7px 10px; font-size: 13px;
+    }}
+    QPushButton#sidebarToggle:hover, QPushButton#headerToggle:hover {{
+        border-color: {p["BLUE"]};
+    }}
+    QScrollArea#pageScroll {{ background: transparent; border: none; }}
     QFrame#island {{
         background: #111113; border: 1px solid #2C2C2E; border-radius: 21px;
     }}

@@ -322,25 +322,105 @@ class PoseGuide(QWidget):
                        Qt.AlignCenter, name)
 
 
-class StatusIsland(QFrame):
-    """Animated in-app status capsule; deliberately not a lock-screen overlay."""
+class IslandFace(QWidget):
+    """Small, entirely 2D Lumen face mark with scan, success and deny states."""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(25, 25)
+        self._state = "idle"
+        self._phase = 0.0
+        self._shake = 0.0
+        self._scan = QPropertyAnimation(self, b"phase", self)
+        self._scan.setDuration(1050)
+        self._scan.setStartValue(0.0)
+        self._scan.setEndValue(1.0)
+        self._scan.setLoopCount(-1)
+        self._deny = QPropertyAnimation(self, b"shake", self)
+        self._deny.setDuration(420)
+        self._deny.setKeyValueAt(0.0, 0.0)
+        self._deny.setKeyValueAt(0.18, -3.5)
+        self._deny.setKeyValueAt(0.36, 3.5)
+        self._deny.setKeyValueAt(0.54, -2.5)
+        self._deny.setKeyValueAt(0.72, 2.5)
+        self._deny.setKeyValueAt(1.0, 0.0)
+        self._deny.setEasingCurve(QEasingCurve.OutCubic)
 
+    def _get_phase(self): return self._phase
+    def _set_phase(self, value):
+        self._phase = value
+        self.update()
+    phase = Property(float, _get_phase, _set_phase)
+
+    def _get_shake(self): return self._shake
+    def _set_shake(self, value):
+        self._shake = value
+        self.update()
+    shake = Property(float, _get_shake, _set_shake)
+
+    def set_state(self, state: str):
+        self._state = state
+        self._deny.stop()
+        self._shake = 0.0
+        if state == "scanning":
+            if self._scan.state() != QPropertyAnimation.Running:
+                self._scan.start()
+        else:
+            self._scan.stop()
+            self._phase = 0.0
+        if state == "failed":
+            self._deny.start()
+        self.update()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.translate(self.width() / 2 + self._shake, self.height() / 2)
+        p.scale(0.92, 0.92)
+        if self._state == "success":
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#30D158"))
+            p.drawEllipse(QRectF(-11, -11, 22, 22))
+            p.setPen(QPen(QColor("#FFFFFF"), 2.3, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            path = QPainterPath()
+            path.moveTo(-5, 0)
+            path.lineTo(-1.5, 4)
+            path.lineTo(6, -4)
+            p.drawPath(path)
+            return
+        face_color = QColor("#0A84FF" if self._state != "failed" else "#FF453A")
+        p.setPen(Qt.NoPen)
+        p.setBrush(face_color)
+        p.drawRoundedRect(QRectF(-11, -11, 22, 22), 7, 7)
+        p.setPen(QPen(QColor("#FFFFFF"), 1.5, Qt.SolidLine, Qt.RoundCap))
+        if self._state == "failed":
+            p.drawLine(QPointF(-5, -3), QPointF(-2, -1))
+            p.drawLine(QPointF(2, -1), QPointF(5, -3))
+            p.drawArc(QRectF(-4, 1, 8, 6), 20 * 16, 140 * 16)
+        else:
+            p.drawPoint(QPointF(-4, -2))
+            p.drawPoint(QPointF(4, -2))
+            p.drawArc(QRectF(-4, 0, 8, 6), 205 * 16, 130 * 16)
+        if self._state == "scanning":
+            x = -8 + 16 * self._phase
+            p.setPen(QPen(QColor(255, 255, 255, 190), 1.2, Qt.SolidLine, Qt.RoundCap))
+            p.drawLine(QPointF(x, -7), QPointF(x, 7))
+
+
+class StatusIsland(QFrame):
+    """Animated 2D face notch for the Lumen app shell."""
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("island")
-        self.setFixedHeight(42)
-        self._width = 210
+        self.setFixedHeight(44)
+        self._width = 188
         self._active = False
         self._status_text = "READY"
         self.setFixedWidth(self._width)
-        self.setAccessibleName("Lumen live status")
-
+        self.setAccessibleName("Lumen face status notch")
         row = QHBoxLayout(self)
-        row.setContentsMargins(14, 0, 14, 0)
+        row.setContentsMargins(12, 0, 14, 0)
         row.setSpacing(8)
-        self.dot = QLabel("●")
-        self.dot.setObjectName("islandDot")
-        self.dot.setFixedWidth(11)
+        self.face = IslandFace()
         self.wordmark = QLabel("LUMEN")
         self.wordmark.setObjectName("islandWordmark")
         self.separator = QFrame()
@@ -350,64 +430,46 @@ class StatusIsland(QFrame):
         self.status = QLabel(self._status_text)
         self.status.setObjectName("islandStatus")
         self.status.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
-        row.addWidget(self.dot)
+        row.addWidget(self.face)
         row.addWidget(self.wordmark)
         row.addWidget(self.separator)
         row.addWidget(self.status, 1)
-
         self._width_animation = QPropertyAnimation(self, b"pillWidth", self)
-        self._width_animation.setDuration(360)
+        self._width_animation.setDuration(420)
         self._width_animation.setEasingCurve(QEasingCurve.OutCubic)
-        self._opacity = QGraphicsOpacityEffect(self.dot)
-        self.dot.setGraphicsEffect(self._opacity)
-        self._pulse = QPropertyAnimation(self._opacity, b"opacity", self)
-        self._pulse.setDuration(900)
-        self._pulse.setStartValue(0.45)
-        self._pulse.setEndValue(1.0)
-        self._pulse.setEasingCurve(QEasingCurve.InOutSine)
-        self._pulse.setLoopCount(-1)
-        self.set_active(False)
 
-    def _get_pill_width(self) -> int:
-        return self._width
-
+    def _get_pill_width(self) -> int: return self._width
     def _set_pill_width(self, value: int):
         self._width = value
         self.setFixedWidth(value)
-
     pillWidth = Property(int, _get_pill_width, _set_pill_width)
 
     @property
-    def active(self) -> bool:
-        return self._active
+    def active(self) -> bool: return self._active
 
     @property
-    def status_text(self) -> str:
-        return self._status_text
+    def status_text(self) -> str: return self._status_text
 
     def set_status(self, text: str, active: bool = False):
         text = text.strip().upper() or "READY"
         self._status_text = text
         self.status.setText(text)
         self.status.setToolTip(text.title())
+        state = "scanning" if active else "idle"
+        if any(word in text for word in ("MATCH FOUND", "FACE SAVED", "SUCCESS", "UNLOCKED")):
+            state = "success"
+        elif any(word in text for word in ("TRY AGAIN", "NOT RECOGNIZED", "CHECK CAMERA", "FAILED", "DENIED")):
+            state = "failed"
+        self.face.set_state(state)
         self.set_active(active)
 
     def set_active(self, active: bool):
         self._active = active
-        self.dot.setProperty("active", active)
-        self.dot.style().unpolish(self.dot)
-        self.dot.style().polish(self.dot)
-        target_width = 274 if active else 210
+        target_width = 286 if active else 188
         self._width_animation.stop()
         self._width_animation.setStartValue(self.width())
         self._width_animation.setEndValue(target_width)
         self._width_animation.start()
-        if active:
-            if self._pulse.state() != QPropertyAnimation.Running:
-                self._pulse.start()
-        else:
-            self._pulse.stop()
-            self._opacity.setOpacity(1.0)
 
 
 # ---------------------------------------------------------------- toggle
