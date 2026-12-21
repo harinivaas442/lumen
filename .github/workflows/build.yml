@@ -27,7 +27,7 @@ jobs:
 
       - name: Run logic tests
         working-directory: app
-        run: python -m pytest tests -q
+        run: python -m pytest tests -q -k "not scanner_executable"
 
       - name: Set up the C++ compiler
         uses: ilammy/msvc-dev-cmd@v1
@@ -60,6 +60,18 @@ jobs:
           --collect-submodules lumen
           --hidden-import win32pipe --hidden-import win32file
           --hidden-import win32security --hidden-import pywintypes
+
+      - name: Package the lock-screen scanner (console subsystem)
+        working-directory: app
+        run: >
+          pyinstaller run_lumen_scanner.py --noconfirm --console --name LumenScanner
+          --add-data "resources/models;models"
+          --hidden-import win32pipe --hidden-import win32file
+          --hidden-import win32security --hidden-import pywintypes
+
+      - name: Smoke-test scanner stdout hand-off
+        working-directory: app
+        run: python -m pytest tests/test_scanner_executable.py -q
 
       - name: Install Inno Setup
         run: choco install innosetup -y --no-progress
