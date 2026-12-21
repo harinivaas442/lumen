@@ -971,6 +971,41 @@ class SecurityPage(Page):
         )
 
 
+# -------------------------------------------------------------------- about
+class AboutPage(Page):
+    """Product identity and safe-use guidance."""
+    def __init__(self, win):
+        super().__init__(win)
+        from .. import __version__
+        self.col.addWidget(label("About Lumen", "title", center=False))
+        self.col.addWidget(label(
+            "A local RGB-webcam face sign-in option for Windows.",
+            "subtitle", center=False))
+        details, layout = card()
+        layout.setContentsMargins(20, 16, 20, 16)
+        layout.addWidget(label("Lumen", "rowtitle", center=False))
+        layout.addWidget(label(f"Version {__version__}", "rowdesc", center=False))
+        layout.addWidget(label(
+            "Lumen adds a separate Windows Credential Provider sign-in tile. "
+            "It does not replace Windows PIN or password sign-in.",
+            "rowdesc", center=False))
+        self.col.addWidget(details)
+        safety, safe_layout = card()
+        safe_layout.setContentsMargins(20, 16, 20, 16)
+        safe_layout.addWidget(label("Before using lock-screen sign-in", "rowtitle", center=False))
+        safe_layout.addWidget(label(
+            "Test in a disposable virtual machine first. RGB face matching in this "
+            "build does not include liveness or anti-spoofing, and the credential "
+            "vault uses Windows DPAPI rather than TPM-sealed storage. Keep a working "
+            "Windows password and recovery path.",
+            "rowdesc", center=False))
+        self.col.addWidget(safety)
+        release = QPushButton("View Lumen releases")
+        release.setObjectName("tile")
+        release.clicked.connect(lambda: win.manage_action("updates"))
+        self.col.addWidget(release)
+
+
 # ------------------------------------------------------------------- logs
 class LogsPage(Page):
     """Read-only recent face-scan diagnostics."""
@@ -1060,15 +1095,18 @@ class LumenWindow(QMainWindow):
         self.nav_sections = []
         self.nav_buttons = {}
         self.nav_icons = {
-            "home": "⌂", "guide": "✓", "test": "◎", "security": "◈", "settings": "⚙",
-            "logs": "≡", "credentials": "▣", "customization": "✦",
+            "home": "⌂", "faces": "◉", "password": "▣", "guide": "✓",
+            "test": "◎", "security": "◈", "settings": "⚙", "logs": "≡",
+            "credentials": "▤", "customization": "✦", "about": "ⓘ",
         }
         nav_groups = [
-            ("WORKSPACE", [("home", "Home"), ("guide", "Setup guide"), ("test", "Test"),
-                           ("security", "Security"), ("settings", "Settings"),
-                           ("logs", "Logs")]),
+            ("WORKSPACE", [("home", "Home"), ("faces", "Faces"),
+                           ("password", "Password"), ("guide", "Setup guide"),
+                           ("test", "Test"), ("security", "Security"),
+                           ("settings", "Settings"), ("logs", "Logs")]),
             ("ACCOUNT", [("credentials", "Credentials")]),
             ("APPEARANCE", [("customization", "Customization")]),
+            ("LUMEN", [("about", "About")]),
         ]
         for section_name, items in nav_groups:
             section = QLabel(section_name)
@@ -1135,6 +1173,7 @@ class LumenWindow(QMainWindow):
             "logs": LogsPage(self),
             "credentials": CredentialsPage(self),
             "customization": CustomizationPage(self),
+            "about": AboutPage(self),
         }
         for pg in self.pages.values():
             self.stack.addWidget(pg)
@@ -1173,6 +1212,13 @@ class LumenWindow(QMainWindow):
     def _navigate(self, target: str):
         if target == "home":
             self.go("manage")
+        elif target == "faces":
+            self.go("manage")
+        elif target == "password":
+            self._password_return = "credentials"
+            self.go("password")
+        elif target == "about":
+            self.go("about")
         elif target == "guide":
             self.go("guide")
         elif target == "test":
@@ -1200,12 +1246,14 @@ class LumenWindow(QMainWindow):
             "options": "Settings", "done": "Setup complete", "manage": "Home",
             "security": "Security", "logs": "Logs", "credentials": "Credentials",
             "customization": "Customization", "guide": "Setup guide",
+            "about": "About Lumen",
         }
         self.page_title.setText(page_titles.get(name, "Lumen"))
         selected = {
             "manage": "home", "guide": "guide", "security": "security", "options": "settings",
             "logs": "logs", "credentials": "credentials",
-            "customization": "customization",
+            "customization": "customization", "about": "about",
+            "password": "password",
         }.get(name)
         if name == "face" and self.pages["face"].mode == "test":
             selected = "test"
@@ -1223,6 +1271,7 @@ class LumenWindow(QMainWindow):
             "logs": ("DIAGNOSTICS", False),
             "credentials": ("CREDENTIALS", False),
             "customization": ("CUSTOMIZATION", False),
+            "about": ("ABOUT LUMEN", False),
         }
         status, active = island_states.get(name, ("LUMEN", False))
         self.island.set_status(status, active)
