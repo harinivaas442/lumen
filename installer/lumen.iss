@@ -44,11 +44,13 @@ Source: "..\app\dist\LumenScanner\*"; DestDir: "{app}\scanner"; Flags: recursesu
 Source: "..\provider\build\Release\LumenProvider.dll"; DestDir: "{app}"; Flags: ignoreversion restartreplace uninsrestartdelete
 
 [Dirs]
-; Shared data: the lock-screen scanner (SYSTEM) and the Lumen app (you) both use these.
-Name: "{commonappdata}\Lumen"; Permissions: users-modify
-Name: "{commonappdata}\Lumen\data"; Permissions: users-modify
-Name: "{commonappdata}\Lumen\users"; Permissions: users-modify
-Name: "{commonappdata}\Lumen\guard"; Permissions: users-modify
+; Shared biometric/authentication data is ACL-restricted after files are installed.
+; Do not grant Users or Authenticated Users write access: the machine-DPAPI
+; credential blob must only be readable by SYSTEM, Administrators and this user.
+Name: "{commonappdata}\Lumen"
+Name: "{commonappdata}\Lumen\data"
+Name: "{commonappdata}\Lumen\users"
+Name: "{commonappdata}\Lumen\guard"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{commonappdata}\Lumen"
@@ -72,3 +74,78 @@ Filename: "{app}\Lumen.exe"; Description: "Set up Face Unlock now"; Flags: nowai
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM Lumen.exe"; Flags: runhidden; RunOnceId: "KillLumen"
+
+
+[Code]
+function GetCurrentUserSid: String;
+var
+  TempPath, Output: String;
+  ResultCode, Delimiter1, Delimiter2: Integer;
+begin
+  Result := '';
+  TempPath := ExpandConstant('{tmp}\lumen-whoami.txt');
+  if Exec(ExpandConstant('{sys}\cmd.exe'),
+    '/C whoami /user /fo csv /nh > "' + TempPath + '"',
+    '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  begin
+    if (ResultCode = 0) and LoadStringFromFile(TempPath, Output) then
+    begin
+      Delimiter1 := Pos('","', Output);
+      if Delimiter1 > 0 then
+      begin
+        Output := Copy(Output, Delimiter1 + 3, Length(Output));
+        Delimiter2 := Pos('","', Output);
+        if Delimiter2 > 0 then
+          Result := Copy(Output, 1, Delimiter2 - 1);
+      end;
+    end;
+  end;
+  if Pos('S-1-', Result) <> 1 then
+    Result := '';
+end;
+
+function LockDownSharedData: Boolean;
+var
+  DataRoot, UserSid: String;
+  ResultCode: Integer;
+begin
+  Result := False;
+  UserSid := GetCurrentUserSid;
+  if UserSid = '' then
+  begin
+    Log('Lumen security setup failed: could not determine installing user SID.');
+    Exit;
+  end;
+
+  DataRoot := ExpandConstant('{commonappdata}\Lumen');
+  if not Exec(ExpandConstant('{sys}\icacls.exe'),
+    '"' + DataRoot +
+    '" /inheritance:r /remove:g *S-1-5-32-545 *S-1-5-11' +
+    ' /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"' +
+    ' "*' + UserSid + ':(OI)(CI)M" /T /C',
+    '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  begin
+    Log('Lumen security setup failed: could not start icacls.');
+    Exit;
+  end;
+
+  if ResultCode <> 0 then
+  begin
+    Log(Format('Lumen security setup failed: icacls exit code %d.', [ResultCode]));
+    Exit;
+  end;
+
+  Result := True;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+  begin
+    if not LockDownSharedData then
+      RaiseException(
+        'Lumen could not secure its shared sign-in data folder. ' +
+        'Setup has been stopped to avoid exposing your saved Windows credential. ' +
+        'Run the installer again as an administrator.');
+  end;
+end;
