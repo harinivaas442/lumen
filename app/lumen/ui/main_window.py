@@ -439,8 +439,9 @@ class OptionsPage(Page):
         self.seg = Segmented([("relaxed", "Relaxed"), ("balanced", "Balanced"),
                               ("strict", "Strict")], s.strictness)
         cl.addWidget(self.seg)
-        cl.addWidget(label("Relaxed unlocks more easily. Strict is safer against "
-                           "look-alikes and photos.", "rowdesc", center=False))
+        cl.addWidget(label("Relaxed unlocks more easily. Strict requires a closer match, "
+                           "but does not prevent photo or video spoofing.",
+                           "rowdesc", center=False))
         cl.addSpacing(10)
         cl.addWidget(sep())
 
