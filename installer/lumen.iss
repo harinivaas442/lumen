@@ -86,7 +86,7 @@ begin
   UserName := GetUserNameString;
   UserDomain := GetEnv('USERDOMAIN');
   if UserDomain <> '' then
-    UserName := UserDomain + '\\' + UserName;
+    UserName := UserDomain + '\' + UserName;
   if UserName = '' then
   begin
     Log('Lumen security setup failed: could not determine installing user account.');
