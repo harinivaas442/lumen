@@ -374,7 +374,7 @@ public:
         LeaveCriticalSection(&_cs);
         // Like WinFace: start looking for the face as soon as the sign-in
         // page shows the tile, not only after it is clicked.
-        if (!IsReady()) StartScan();
+        if (!_rejected && !IsReady()) StartScan();
         return S_OK;
     }
     IFACEMETHODIMP UnAdvise() {
@@ -385,7 +385,7 @@ public:
     }
     IFACEMETHODIMP SetSelected(BOOL* pbAutoLogon) {
         *pbAutoLogon = FALSE;
-        if (!IsReady()) StartScan();
+        if (!_rejected && !IsReady()) StartScan();
         return S_OK;
     }
     IFACEMETHODIMP SetDeselected() { return S_OK; }
@@ -430,7 +430,10 @@ public:
     IFACEMETHODIMP SetComboBoxSelectedValue(DWORD, DWORD) { return E_NOTIMPL; }
 
     IFACEMETHODIMP CommandLinkClicked(DWORD id) {
-        if (id == LF_RETRY && !IsReady()) StartScan();
+        if (id == LF_RETRY) {
+            InterlockedExchange(&_rejected, 0);
+            if (!IsReady()) StartScan();
+        }
         return S_OK;
     }
 
@@ -481,10 +484,15 @@ public:
         *pcpsiOptionalStatusIcon = CPSI_NONE;
         if (ntsStatus == STATUS_SUCCESS) guard::ResetCrashes();
         if (ntsStatus != STATUS_SUCCESS) {
-            SHStrDupW(L"Windows rejected the saved password. Open Lumen and update it.",
-                      ppszOptionalStatusText);
+            // Stop here: re-scanning would just re-send the same failing sign-in.
+            InterlockedExchange(&_rejected, 1);
+            const bool badPw = (ntsStatus == (NTSTATUS)0xC000006D || ntsStatus == (NTSTATUS)0xC000006A);
+            const wchar_t* msg = badPw
+                ? L"Windows rejected the saved password. Open Lumen and update it."
+                : L"Windows could not sign in. Use your password or PIN.";
+            SHStrDupW(msg, ppszOptionalStatusText);
             *pcpsiOptionalStatusIcon = CPSI_ERROR;
-            SetStatus(L"Saved password was rejected. Open Lumen to update it.");
+            SetStatus(msg);
         }
         return S_OK;
     }
@@ -548,6 +556,7 @@ private:
     UINT_PTR _provCtx = 0;
     bool _ready = false;
     bool _scanning = false;
+    volatile LONG _rejected = 0;   // Windows refused our sign-in: stop auto-scanning until "Try again"
     std::wstring _status, _domain, _user, _password;
 };
 
@@ -555,8 +564,16 @@ static DWORD WINAPI ScanThread(LPVOID p) {
     LumenCredential* cred = (LumenCredential*)p;
     ScanResult r = AskAgent(cred->UserSid());
     cred->Finish(std::move(r));
+    WipeString(r.password);   // don't leave the Windows password behind in LogonUI's memory
+    WipeString(r.user);
+    WipeString(r.domain);
     cred->Release();
+    // Pin our DLL until the thread has really finished, so it can't be unloaded
+    // while this function is still returning.
+    HMODULE self = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCWSTR)&ScanThread, &self);
     InterlockedDecrement(&g_cRef);
+    if (self) FreeLibraryAndExitThread(self, 0);
     return 0;
 }
 
@@ -668,6 +685,7 @@ public:
         return S_OK;
     }
     IFACEMETHODIMP Advise(ICredentialProviderEvents* pcpe, UINT_PTR upAdviseContext) {
+        if (_cred) _cred->SetProviderEvents(nullptr, 0);   // never leave a freed pointer behind
         if (_events) _events->Release();
         _events = pcpe;
         _adviseCtx = upAdviseContext;

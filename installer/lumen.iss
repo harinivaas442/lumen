@@ -66,6 +66,9 @@ Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Cr
 ; lock screen now starts its own scanner. Remove the old auto-start entry.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Lumen"; Flags: deletevalue
 
+; Pause shortcut (Ctrl+Shift+Win+F) helper: starts at every sign-in, removed on uninstall
+Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "LumenHotkey"; ValueData: """{app}\Lumen.exe"" --hotkey"; Flags: uninsdeletevalue
+
 [Run]
 Filename: "{app}\Lumen.exe"; Description: "Set up Face Unlock now"; Flags: nowait postinstall skipifsilent runasoriginaluser
 

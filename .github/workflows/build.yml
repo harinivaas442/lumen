@@ -76,7 +76,9 @@ jobs:
           path: installer/Output/*.exe
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Publishes a GitHub Release on every push to main (and on v* tags), so the
+    # installer can be downloaded from the Releases page without any sign-in games.
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -89,7 +91,25 @@ jobs:
           name: Lumen-Setup
           path: release
 
+      - name: Read version and make the zip bundle
+        id: ver
+        run: |
+          v=$(grep -oP '__version__ = "\K[^"]+' app/lumen/__init__.py)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then tag="$GITHUB_REF_NAME"; else tag="v$v-build.${{ github.run_number }}"; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          mkdir -p bundle/Lumen-$v
+          cp release/*.exe README.md LICENSE SECURITY.md bundle/Lumen-$v/
+          cp -r docs bundle/Lumen-$v/docs 2>/dev/null || true
+          (cd bundle && zip -r ../release/Lumen-$v-with-docs.zip Lumen-$v)
+
       - uses: softprops/action-gh-release@v2
         with:
-          files: release/*.exe
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: Lumen ${{ steps.ver.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          files: |
+            release/*.exe
+            release/*.zip
           body_path: .github/release-notes.md

@@ -147,6 +147,14 @@ class AuthService:
             self._learn(emb, auto, outcome.embedding)
 
         domain, user, password = creds
+        # Never hand Windows a password it already rejected: repeated bad tries
+        # would lock the account.
+        if store.password_marked_bad():
+            return "FAIL\nThe saved password is out of date. Open Lumen to update it."
+        if winapi.IS_WIN and not winapi.verify_password(domain, user, password):
+            store.mark_password_bad()
+            log("saved password rejected by Windows - face unlock stopped until it is updated")
+            return "FAIL\nThe saved password no longer works. Open Lumen to update it."
         return f"OK\n{s.user_sid}\n{domain}\n{user}\n{password}"
 
     @staticmethod

@@ -750,7 +750,6 @@ class LumenWindow(QMainWindow):
         if not (winapi.IS_WIN and not DEV):
             return
         try:
-            winapi.set_autostart(True, winapi.hotkey_command(), "LumenHotkey")
             args = ([sys.executable, "--hotkey"] if getattr(sys, "frozen", False)
                     else [sys.executable, "-m", "lumen", "--hotkey"])
             subprocess.Popen(args, creationflags=0x08000000 | 0x00000008)  # no window, detached

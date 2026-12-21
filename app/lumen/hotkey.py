@@ -23,9 +23,10 @@ def _notify() -> None:
 
 
 def run_hotkey() -> int:
-    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateMutexW(None, False, "Local\\LumenHotkey")
-    if kernel32.GetLastError() == 183:      # already running
+    if ctypes.get_last_error() == 183:      # already running
         return 0
     if not user32.RegisterHotKey(None, 1, MOD_CONTROL | MOD_SHIFT | MOD_WIN | MOD_NOREPEAT,
                                  ord("F")):
@@ -35,7 +36,13 @@ def run_hotkey() -> int:
     msg = wintypes.MSG()
     while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
         if msg.message == WM_HOTKEY:
-            pause.pause()
-            log("hotkey: face unlock paused")
-            threading.Thread(target=_notify, daemon=True).start()
+            try:
+                pause.pause()
+                log("hotkey: face unlock paused")
+                threading.Thread(target=_notify, daemon=True).start()
+            except OSError as e:
+                log(f"hotkey: could not pause: {e}")
+                ctypes.windll.user32.MessageBoxW(
+                    None, "Lumen could NOT pause face unlock.\nUse the Lumen app "
+                    "(Preferences) or turn it off from Windows settings.", "Lumen", 0x10 | 0x40000)
     return 0

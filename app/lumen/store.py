@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import json
+from pathlib import Path
 
 import numpy as np
 
@@ -10,14 +11,14 @@ from . import winapi
 from .config import data_dir, legacy_dir
 
 def _write_private(path, blob: bytes) -> None:
-    existed = path.exists()
-    try:
-        path.write_bytes(blob)
-    except PermissionError:
-        path.unlink(missing_ok=True)
-        path.write_bytes(blob)
-    if not existed:
-        winapi.restrict_file(path)
+    """Write atomically, with the file locked down BEFORE the secret goes in."""
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.unlink(missing_ok=True)
+    tmp.write_bytes(b"")
+    winapi.restrict_file(tmp)          # SYSTEM, Administrators, owner only
+    tmp.write_bytes(blob)
+    tmp.replace(path)                  # keeps the locked-down permissions
 
 
 def migrate_legacy() -> bool:
@@ -79,6 +80,30 @@ def delete_gallery() -> None:
 def save_credentials(domain: str, user: str, password: str) -> None:
     payload = json.dumps({"d": domain, "u": user, "p": password}).encode("utf-8")
     _write_private(data_dir() / _SECRET, winapi.dpapi_protect(payload))
+    clear_bad_password()    # a new password deserves a fresh try
+
+
+def _badpw_flag() -> Path:
+    from .config import users_dir
+    return users_dir() / "password-rejected.flag"
+
+
+def password_marked_bad() -> bool:
+    return _badpw_flag().exists()
+
+
+def mark_password_bad() -> None:
+    try:
+        _badpw_flag().write_text("rejected\n", "utf-8")
+    except OSError:
+        pass
+
+
+def clear_bad_password() -> None:
+    try:
+        _badpw_flag().unlink()
+    except OSError:
+        pass
 
 
 def load_credentials() -> tuple[str, str, str] | None:
